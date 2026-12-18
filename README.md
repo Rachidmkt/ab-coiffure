@@ -50,6 +50,16 @@ Les deux types de comptes peuvent **ajouter un rendez-vous** (bouton « + Nouvea
 
 Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
 
+## E-mails aux clients (Brevo)
+
+Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon lui ajoute un rendez-vous avec son e-mail), et un e-mail d'annulation quand un coiffeur ou le super admin annule un rendez-vous à venir.
+
+1. Dans Brevo, **Expéditeurs, domaines et IP dédiées** : vérifiez l'adresse d'envoi (idéalement sur votre propre nom de domaine, sinon les e-mails risquent d'arriver en spam).
+2. Dans Brevo, **SMTP & API > Clés API** : créez une clé.
+3. Sur Render, dans **Environment**, ajoutez `BREVO_API_KEY` (la clé) et `MAIL_SENDER` (l'adresse vérifiée), puis enregistrez.
+
+Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-mail. Une erreur d'envoi ne bloque jamais une réservation (elle est seulement notée dans les logs Render).
+
 ## Modifier les horaires
 
 En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60).
@@ -59,6 +69,7 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | Fichier | Rôle |
 | --- | --- |
 | `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
+| `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |

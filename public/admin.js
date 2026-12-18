@@ -206,7 +206,8 @@ function renderBookings() {
 }
 
 async function cancelBooking(b) {
-  if (!confirm(`Annuler le rendez-vous de ${b.name} (${formatDay(b.day)} à ${b.time}) ?`)) return;
+  const notice = b.email ? '\nLe client sera prévenu par e-mail.' : '';
+  if (!confirm(`Annuler le rendez-vous de ${b.name} (${formatDay(b.day)} à ${b.time}) ?${notice}`)) return;
   try {
     await api(`/api/admin/bookings/${b.id}`, { method: 'DELETE' });
     bookings = bookings.filter((x) => x.id !== b.id);

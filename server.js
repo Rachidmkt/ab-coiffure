@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('path');
 const db = require('./db');
 const auth = require('./auth');
+const mailer = require('./mailer');
 
 // ---------- Réglages du salon ----------
 // Les prestations et l'équipe se gèrent depuis l'espace super admin (/admin).
@@ -143,9 +144,15 @@ async function findSlots({ day, serviceIds, barber, days }) {
   return { slots, duration: services.duration, price: services.price };
 }
 
-// Vérifie et enregistre un rendez-vous. Renvoie { status, body } pour la réponse HTTP.
+// Adresse du site, pour les liens dans les e-mails (ex. https://ab-coiffure.onrender.com).
+function siteUrl(req) {
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+// Vérifie et enregistre un rendez-vous, puis envoie l'e-mail de confirmation s'il y a une adresse.
+// Renvoie { status, body } pour la réponse HTTP.
 // `emailRequired` : obligatoire sur le site, facultatif quand le salon ajoute un rendez-vous.
-async function createBooking(input, { days, emailRequired }) {
+async function createBooking(input, { days, emailRequired, url }) {
   const { day, time, barber } = input;
   const name = String(input.name || '').trim();
   const phone = String(input.phone || '').replace(/[\s.-]/g, '');
@@ -191,18 +198,17 @@ async function createBooking(input, { days, emailRequired }) {
   if (!booking) {
     return { status: 409, body: { error: 'Ce créneau vient d\'être pris. Choisissez-en un autre.' } };
   }
-  return {
-    status: 201,
-    body: {
-      day: booking.day,
-      time: toTime(booking.start_min),
-      endTime: toTime(booking.end_min),
-      barber: barbers.find((b) => b.id === booking.barber).name,
-      services: booking.services,
-      price: booking.price,
-      name: booking.client_name,
-    },
+  const summary = {
+    day: booking.day,
+    time: toTime(booking.start_min),
+    endTime: toTime(booking.end_min),
+    barber: barbers.find((b) => b.id === booking.barber).name,
+    services: booking.services,
+    price: booking.price,
+    name: booking.client_name,
   };
+  if (booking.email) mailer.sendConfirmation({ ...summary, email: booking.email }, url);
+  return { status: 201, body: summary };
 }
 
 // Photo d'un membre de l'équipe.
@@ -226,7 +232,7 @@ app.get('/api/slots', async (req, res) => {
 
 // Réservation par un client sur le site.
 app.post('/api/bookings', async (req, res) => {
-  const { status, body } = await createBooking(req.body || {}, { days: bookableDays(), emailRequired: true });
+  const { status, body } = await createBooking(req.body || {}, { days: bookableDays(), emailRequired: true, url: siteUrl(req) });
   res.status(status).json(body);
 });
 
@@ -308,7 +314,21 @@ app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
   const deleted = await db.deleteBooking(id, req.user.id);
   if (!deleted) return res.status(404).json({ error: 'Réservation introuvable.' });
-  res.json({ ok: true });
+  // On prévient le client par e-mail, seulement si le rendez-vous n'est pas déjà passé.
+  const now = parisNow();
+  const upcoming = deleted.day > now.day || (deleted.day === now.day && deleted.start_min > now.minutes);
+  if (deleted.email && upcoming) {
+    const barbers = await db.getBarbers();
+    mailer.sendCancellation({
+      day: deleted.day,
+      time: toTime(deleted.start_min),
+      barber: barbers.find((b) => b.id === deleted.barber)?.name || deleted.barber,
+      services: deleted.services,
+      name: deleted.client_name,
+      email: deleted.email,
+    }, siteUrl(req));
+  }
+  res.json({ ok: true, emailSent: Boolean(deleted.email && upcoming && mailer.isConfigured()) });
 });
 
 // Ajout d'un rendez-vous par le salon (ex. client au téléphone), jusqu'à 60 jours à l'avance.
@@ -334,7 +354,7 @@ app.get('/api/admin/slots', requireLogin(), async (req, res) => {
 
 app.post('/api/admin/bookings', requireLogin(), async (req, res) => {
   const input = { ...req.body, barber: barberFor(req, req.body?.barber) };
-  const { status, body } = await createBooking(input, { days: adminDays(), emailRequired: false });
+  const { status, body } = await createBooking(input, { days: adminDays(), emailRequired: false, url: siteUrl(req) });
   res.status(status).json(body);
 });
 
@@ -469,6 +489,7 @@ const PORT = process.env.PORT || 3000;
 db.init()
   .then(() => {
     app.listen(PORT, () => console.log(`${SALON.name} en ligne sur http://localhost:${PORT}`));
+    if (!mailer.isConfigured()) console.warn('ℹ️  BREVO_API_KEY ou MAIL_SENDER absent : aucun e-mail ne sera envoyé.');
   })
   .catch((err) => {
     console.error('Impossible de se connecter à la base de données :', err.message);

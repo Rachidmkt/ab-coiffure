@@ -269,19 +269,19 @@ async function bookSlot(day, decide) {
   }
 }
 
-// Supprime une réservation. Avec `barberId`, seulement si elle appartient à ce coiffeur.
+// Supprime une réservation et la renvoie (null si introuvable).
+// Avec `barberId`, seulement si elle appartient à ce coiffeur.
 async function deleteBooking(id, barberId = null) {
   if (!pool) {
     const index = memory.bookings.findIndex((b) => b.id === id && (!barberId || b.barber === barberId));
-    if (index === -1) return false;
-    memory.bookings.splice(index, 1);
-    return true;
+    if (index === -1) return null;
+    return memory.bookings.splice(index, 1)[0];
   }
-  const { rowCount } = await pool.query(
-    'DELETE FROM bookings WHERE id = $1 AND ($2::text IS NULL OR barber = $2)',
+  const { rows } = await pool.query(
+    'DELETE FROM bookings WHERE id = $1 AND ($2::text IS NULL OR barber = $2) RETURNING *',
     [id, barberId]
   );
-  return rowCount > 0;
+  return rows[0] || null;
 }
 
 module.exports = {
