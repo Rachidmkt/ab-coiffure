@@ -35,7 +35,9 @@ function layout(title, paragraphs, siteUrl) {
   return `<!DOCTYPE html>
 <html lang="fr"><body style="margin:0;padding:24px;background:#faf8f5;font-family:Arial,sans-serif;color:#1c1b19">
   <div style="max-width:520px;margin:0 auto;background:#fff;border:1px solid #e4ded4;border-radius:14px;padding:28px">
-    <p style="margin:0 0 18px;font-size:20px;font-weight:bold">A.B <span style="color:#b08a4f">Coiffure</span></p>
+    <p style="margin:0 0 18px;font-size:20px;font-weight:bold">
+      <img src="${siteUrl}/img/logo-112.png" alt="" width="48" height="48" style="vertical-align:middle;margin-right:10px">A.B <span style="color:#b08a4f">Coiffure</span>
+    </p>
     <h1 style="margin:0 0 18px;font-size:20px">${title}</h1>
     ${body}
     <p style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e4ded4;font-size:13px;color:#6b665e">

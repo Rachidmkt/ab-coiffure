@@ -8,12 +8,14 @@
   <script>
     document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
   </script>
+  <link rel="icon" type="image/png" sizes="48x48" href="/img/favicon-48.png">
+  <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="header">
     <div class="container header-inner">
-      <a href="/" class="logo">A.B <span>Coiffure</span></a>
+      <a href="/" class="logo"><img src="/img/logo-112.png" alt="" width="44" height="44"><span class="logo-text">A.B <span>Coiffure</span></span></a>
       <nav class="nav">
         <button class="btn btn-ghost btn-small" id="logoutBtn" type="button" hidden>Déconnexion</button>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="Changer de thème">
