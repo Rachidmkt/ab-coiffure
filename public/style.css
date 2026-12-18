@@ -92,7 +92,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
   border-bottom: 1px solid var(--border);
 }
 .header-inner { display: flex; align-items: center; justify-content: space-between; height: 68px; }
-.logo { font-size: 1.35rem; font-weight: 800; color: var(--text); text-decoration: none; letter-spacing: 0.02em; }
+.logo { white-space: nowrap; font-size: 1.35rem; font-weight: 800; color: var(--text); text-decoration: none; letter-spacing: 0.02em; }
 .logo span { color: var(--accent); font-weight: 600; }
 .nav { display: flex; align-items: center; gap: 1.2rem; }
 .nav a:not(.btn) { color: var(--text); text-decoration: none; font-weight: 500; }
@@ -361,6 +361,10 @@ textarea { resize: vertical; min-height: 80px; }
 
 @media (max-width: 600px) {
   .nav a:not(.btn) { display: none; }
+  .nav { gap: 0.5rem; }
+  .logo { font-size: 1.05rem; }
+  .btn-small { padding: 0.45rem 0.75rem; font-size: 0.9rem; }
+  .theme-toggle { width: 36px; height: 36px; }
   .team { grid-template-columns: 1fr 1fr; gap: 0.8rem; }
   .member { padding: 1.4rem 0.8rem; }
   .fields { grid-template-columns: 1fr; }
