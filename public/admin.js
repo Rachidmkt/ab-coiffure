@@ -1,23 +1,32 @@
-// Page admin : liste des rendez-vous à venir, filtre par coiffeur, annulation.
-// Le mot de passe est gardé pour la session de l'onglet uniquement (sessionStorage).
+// Espace salon.
+// - Membres de l'équipe : rendez-vous à venir (filtre par coiffeur, annulation).
+// - Super admin : en plus, gestion des prestations et de l'équipe (comptes).
+// Le jeton de connexion est gardé pour la session de l'onglet uniquement (sessionStorage).
 
 const $ = (id) => document.getElementById(id);
 
-let password = sessionStorage.getItem('adminPassword') || '';
+let token = sessionStorage.getItem('adminToken') || '';
+let user = null;
 let bookings = [];
 let filter = 'Tous';
 
-async function api(path, options = {}) {
+// ---------- Appels au serveur ----------
+
+async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
-    ...options,
-    headers: { 'x-admin-password': password },
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json();
-  if (!res.ok) {
-    const error = new Error(data.error);
-    error.status = res.status;
-    throw error;
+  if (res.status === 401 && path !== '/api/admin/login') {
+    showLogin(data.error);
+    throw new Error(data.error);
   }
+  if (!res.ok) throw new Error(data.error);
   return data;
 }
 
@@ -27,49 +36,127 @@ function formatDay(day) {
   });
 }
 
+// Crée un élément HTML avec une classe et un texte (le texte n'est jamais interprété comme du HTML).
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function input(type, value, attrs = {}) {
+  const node = document.createElement('input');
+  node.type = type;
+  node.value = value ?? '';
+  Object.assign(node, attrs);
+  return node;
+}
+
+function labeled(text, field) {
+  const label = el('label', '', text);
+  label.append(field);
+  return label;
+}
+
+function button(text, className, onClick) {
+  const node = el('button', className, text);
+  node.type = 'button';
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+// ---------- Connexion ----------
+
 function showLogin(message = '') {
-  sessionStorage.removeItem('adminPassword');
-  password = '';
+  sessionStorage.removeItem('adminToken');
+  token = '';
+  user = null;
   $('loginError').textContent = message;
   $('loginForm').hidden = false;
-  $('dashboard').hidden = true;
+  $('app').hidden = true;
   $('logoutBtn').hidden = true;
 }
+
+async function start() {
+  try {
+    user = await api('/api/admin/me');
+  } catch {
+    return; // showLogin a déjà été appelé si la session est invalide
+  }
+  $('loginForm').hidden = true;
+  $('app').hidden = false;
+  $('logoutBtn').hidden = false;
+  $('whoami').textContent = `Connecté : ${user.name}`;
+  $('tabs').hidden = user.role !== 'super';
+  showTab('bookings');
+}
+
+$('loginForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('loginError').textContent = '';
+  try {
+    const data = await api('/api/admin/login', {
+      method: 'POST',
+      body: { name: $('loginName').value, password: $('password').value },
+    });
+    token = data.token;
+    sessionStorage.setItem('adminToken', token);
+    $('password').value = '';
+    start();
+  } catch (err) {
+    $('loginError').textContent = err.message;
+  }
+});
+
+$('logoutBtn').addEventListener('click', () => showLogin());
+
+// ---------- Onglets (super admin) ----------
+
+function showTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  $('bookingsPanel').hidden = name !== 'bookings';
+  $('servicesPanel').hidden = name !== 'services';
+  $('teamPanel').hidden = name !== 'team';
+  if (name === 'bookings') loadBookings();
+  if (name === 'services') loadServices();
+  if (name === 'team') loadTeam();
+}
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.addEventListener('click', () => showTab(tab.dataset.tab));
+});
+
+// ---------- Rendez-vous ----------
 
 async function loadBookings() {
   try {
     bookings = await api('/api/admin/bookings');
-    $('loginForm').hidden = true;
-    $('dashboard').hidden = false;
-    $('logoutBtn').hidden = false;
-    render();
+    renderBookings();
   } catch (err) {
-    showLogin(err.status === 401 ? 'Mot de passe incorrect.' : err.message);
+    $('countText').textContent = err.message;
   }
 }
 
 function renderFilter() {
-  const names = ['Tous', ...new Set(['Atmane', 'Bilel', ...bookings.map((b) => b.barber)])];
+  const names = ['Tous', ...new Set(bookings.map((b) => b.barber))];
+  if (!names.includes(filter)) filter = 'Tous';
   const container = $('barberFilter');
   container.replaceChildren();
   for (const name of names) {
-    const label = document.createElement('label');
-    label.className = 'chip';
-    label.innerHTML = '<input type="radio" name="filter"><span><strong></strong></span>';
-    const input = label.querySelector('input');
-    input.checked = name === filter;
-    input.addEventListener('change', () => { filter = name; render(); });
-    label.querySelector('strong').textContent = name;
+    const label = el('label', 'chip');
+    const radio = input('radio', '', { name: 'filter', checked: name === filter });
+    radio.addEventListener('change', () => { filter = name; renderBookings(); });
+    const span = el('span');
+    span.append(el('strong', '', name));
+    label.append(radio, span);
     container.append(label);
   }
 }
 
-function render() {
+function renderBookings() {
   renderFilter();
   const visible = bookings.filter((b) => filter === 'Tous' || b.barber === filter);
-  $('countText').textContent = visible.length
-    ? `${visible.length} rendez-vous`
-    : 'Aucun rendez-vous à venir.';
+  $('countText').textContent = visible.length ? `${visible.length} rendez-vous` : 'Aucun rendez-vous à venir.';
 
   // Regroupe les rendez-vous par jour
   const byDay = new Map();
@@ -81,44 +168,35 @@ function render() {
   const list = $('bookingList');
   list.replaceChildren();
   for (const [day, items] of byDay) {
-    const section = document.createElement('section');
-    section.className = 'admin-day';
-    const title = document.createElement('h3');
-    title.textContent = formatDay(day);
-    const ul = document.createElement('ul');
-    ul.className = 'admin-list';
-
+    const section = el('section', 'admin-day');
+    const ul = el('ul', 'admin-list');
     for (const b of items) {
-      const li = document.createElement('li');
-      li.className = 'admin-item';
-      li.innerHTML = `
-        <div class="admin-time"></div>
-        <div class="admin-info">
-          <strong class="who"></strong><span class="badge"></span>
-          <small class="what"></small>
-          <small><a class="tel"></a> · <a class="mail"></a></small>
-          <p class="admin-comment" hidden></p>
-        </div>
-        <button type="button" class="btn btn-danger">Annuler</button>`;
-      li.querySelector('.admin-time').textContent = `${b.time} – ${b.endTime}`;
-      li.querySelector('.who').textContent = b.name;
-      li.querySelector('.badge').textContent = b.barber;
-      li.querySelector('.what').textContent = `${b.services} · ${b.price} €`;
-      const tel = li.querySelector('.tel');
-      tel.textContent = b.phone;
+      const li = el('li', 'admin-item');
+      const info = el('div', 'admin-info');
+      info.append(el('strong', '', b.name), el('span', 'badge', b.barber), el('small', '', `${b.services} · ${b.price} €`));
+
+      const contact = el('small');
+      const tel = el('a', '', b.phone);
       tel.href = `tel:${b.phone}`;
-      const mail = li.querySelector('.mail');
-      mail.textContent = b.email || 'pas d\'e-mail';
-      if (b.email) mail.href = `mailto:${b.email}`;
-      if (b.comment) {
-        const comment = li.querySelector('.admin-comment');
-        comment.textContent = `« ${b.comment} »`;
-        comment.hidden = false;
+      contact.append(tel, ' · ');
+      if (b.email) {
+        const mail = el('a', '', b.email);
+        mail.href = `mailto:${b.email}`;
+        contact.append(mail);
+      } else {
+        contact.append('pas d\'e-mail');
       }
-      li.querySelector('button').addEventListener('click', () => cancelBooking(b));
+      info.append(contact);
+      if (b.comment) info.append(el('p', 'admin-comment', `« ${b.comment} »`));
+
+      li.append(
+        el('div', 'admin-time', `${b.time} – ${b.endTime}`),
+        info,
+        button('Annuler', 'btn btn-danger', () => cancelBooking(b)),
+      );
       ul.append(li);
     }
-    section.append(title, ul);
+    section.append(el('h3', '', formatDay(day)), ul);
     list.append(section);
   }
 }
@@ -128,24 +206,153 @@ async function cancelBooking(b) {
   try {
     await api(`/api/admin/bookings/${b.id}`, { method: 'DELETE' });
     bookings = bookings.filter((x) => x.id !== b.id);
-    render();
+    renderBookings();
   } catch (err) {
-    if (err.status === 401) return showLogin('Session expirée, reconnectez-vous.');
-    alert(err.message);
+    if (user) alert(err.message);
   }
 }
 
-$('loginForm').addEventListener('submit', (event) => {
+// ---------- Prestations (super admin) ----------
+
+async function loadServices() {
+  $('serviceError').textContent = '';
+  try {
+    const { services } = await (await fetch('/api/config')).json();
+    const list = $('serviceList');
+    list.replaceChildren();
+    for (const s of services) {
+      const row = el('div', 'edit-row');
+      const name = input('text', s.name, { maxLength: 40 });
+      const price = input('number', s.price, { min: 0, max: 500, step: 1 });
+      const duration = input('number', s.duration, { min: 5, max: 240, step: 5 });
+      const actions = el('div', 'row-actions');
+      actions.append(
+        button('Enregistrer', 'btn btn-small', () => saveService(s.id, name.value, price.value, duration.value)),
+        button('Supprimer', 'btn btn-danger', () => deleteService(s)),
+      );
+      row.append(labeled('Nom', name), labeled('Prix (€)', price), labeled('Durée (min)', duration), actions);
+      list.append(row);
+    }
+  } catch {
+    $('serviceError').textContent = 'Impossible de charger les prestations.';
+  }
+}
+
+async function saveService(id, name, price, duration) {
+  $('serviceError').textContent = '';
+  try {
+    await api(`/api/admin/services/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: { name, price: Number(price), duration: Number(duration) },
+    });
+    loadServices();
+  } catch (err) {
+    $('serviceError').textContent = err.message;
+  }
+}
+
+async function deleteService(s) {
+  if (!confirm(`Supprimer la prestation « ${s.name} » ? Elle ne sera plus proposée aux clients.`)) return;
+  try {
+    await api(`/api/admin/services/${encodeURIComponent(s.id)}`, { method: 'DELETE' });
+    loadServices();
+  } catch (err) {
+    $('serviceError').textContent = err.message;
+  }
+}
+
+$('addServiceForm').addEventListener('submit', async (event) => {
   event.preventDefault();
-  password = $('password').value;
-  sessionStorage.setItem('adminPassword', password);
-  $('password').value = '';
-  loadBookings();
+  $('serviceError').textContent = '';
+  const form = event.target;
+  try {
+    await api('/api/admin/services', {
+      method: 'POST',
+      body: { name: form.elements.namedItem('name').value, price: Number(form.elements.namedItem('price').value), duration: Number(form.elements.namedItem('duration').value) },
+    });
+    form.reset();
+    loadServices();
+  } catch (err) {
+    $('serviceError').textContent = err.message;
+  }
 });
 
-$('logoutBtn').addEventListener('click', () => showLogin());
+// ---------- Équipe (super admin) ----------
 
-// Rafraîchit la liste chaque minute pour voir les nouvelles réservations.
-setInterval(() => { if (password) loadBookings(); }, 60_000);
+async function loadTeam() {
+  $('teamError').textContent = '';
+  try {
+    const barbers = await api('/api/admin/barbers');
+    const list = $('teamList');
+    list.replaceChildren();
+    for (const b of barbers) {
+      const row = el('div', 'edit-row team-row');
+      const title = el('div', 'member-name');
+      title.append(el('strong', '', b.name));
+      if (!b.hasPassword) title.append(el('span', 'badge badge-warn', 'pas de mot de passe'));
+      const description = input('text', b.description, { maxLength: 80 });
+      const password = input('password', '', {
+        placeholder: b.hasPassword ? 'Laisser vide pour ne pas changer' : 'À définir pour activer le compte',
+        autocomplete: 'new-password',
+        minLength: 6,
+      });
+      const actions = el('div', 'row-actions');
+      actions.append(
+        button('Enregistrer', 'btn btn-small', () => saveBarber(b, description.value, password.value)),
+        button('Supprimer', 'btn btn-danger', () => deleteBarber(b)),
+      );
+      row.append(title, labeled('Description', description), labeled('Nouveau mot de passe', password), actions);
+      list.append(row);
+    }
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+}
 
-if (password) loadBookings();
+async function saveBarber(b, description, password) {
+  $('teamError').textContent = '';
+  try {
+    await api(`/api/admin/barbers/${encodeURIComponent(b.id)}`, {
+      method: 'PUT',
+      body: password ? { description, password } : { description },
+    });
+    loadTeam();
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+}
+
+async function deleteBarber(b) {
+  if (!confirm(`Supprimer ${b.name} de l'équipe ? Son compte sera supprimé et il ne sera plus proposé aux clients.`)) return;
+  try {
+    await api(`/api/admin/barbers/${encodeURIComponent(b.id)}`, { method: 'DELETE' });
+    loadTeam();
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+}
+
+$('addBarberForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('teamError').textContent = '';
+  const form = event.target;
+  try {
+    await api('/api/admin/barbers', {
+      method: 'POST',
+      body: { name: form.elements.namedItem('name').value, description: form.elements.namedItem('description').value, password: form.elements.namedItem('password').value },
+    });
+    form.reset();
+    loadTeam();
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+});
+
+// ---------- Démarrage ----------
+
+// Rafraîchit les rendez-vous chaque minute quand l'onglet Rendez-vous est affiché.
+setInterval(() => {
+  if (user && !$('bookingsPanel').hidden) loadBookings();
+}, 60_000);
+
+if (token) start();

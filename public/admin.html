@@ -27,22 +27,62 @@
   <main class="container admin-main">
     <form class="login" id="loginForm">
       <h2>Espace salon</h2>
+      <label for="loginName">Nom</label>
+      <input type="text" id="loginName" autocomplete="username" required>
       <label for="password">Mot de passe</label>
       <input type="password" id="password" autocomplete="current-password" required>
       <button class="btn" type="submit">Se connecter</button>
       <p class="form-error" id="loginError" role="alert"></p>
     </form>
 
-    <section id="dashboard" hidden>
-      <div class="admin-toolbar">
-        <div>
-          <h2>Rendez-vous à venir</h2>
-          <p class="section-sub" id="countText"></p>
+    <div id="app" hidden>
+      <p class="whoami" id="whoami"></p>
+
+      <!-- Onglets visibles uniquement pour le super admin -->
+      <nav class="tabs" id="tabs" hidden>
+        <button type="button" class="tab active" data-tab="bookings">Rendez-vous</button>
+        <button type="button" class="tab" data-tab="services">Prestations</button>
+        <button type="button" class="tab" data-tab="team">Équipe</button>
+      </nav>
+
+      <section id="bookingsPanel" class="panel">
+        <div class="admin-toolbar">
+          <div>
+            <h2>Rendez-vous à venir</h2>
+            <p class="section-sub" id="countText"></p>
+          </div>
+          <div class="choices" id="barberFilter"></div>
         </div>
-        <div class="choices" id="barberFilter"></div>
-      </div>
-      <div id="bookingList"></div>
-    </section>
+        <div id="bookingList"></div>
+      </section>
+
+      <section id="servicesPanel" class="panel" hidden>
+        <h2>Prestations</h2>
+        <p class="section-sub">Les modifications apparaissent tout de suite sur le site. Les rendez-vous déjà pris ne changent pas.</p>
+        <div class="edit-list" id="serviceList"></div>
+        <form class="edit-row add-row" id="addServiceForm">
+          <label>Nom<input type="text" name="name" maxlength="40" required></label>
+          <label>Prix (€)<input type="number" name="price" min="0" max="500" step="1" required></label>
+          <label>Durée (min)<input type="number" name="duration" min="5" max="240" step="5" required></label>
+          <div class="row-actions"><button class="btn" type="submit">Ajouter</button></div>
+        </form>
+        <p class="form-error" id="serviceError" role="alert"></p>
+      </section>
+
+      <section id="teamPanel" class="panel" hidden>
+        <h2>Équipe</h2>
+        <p class="section-sub">Chaque membre se connecte ici avec son prénom et son mot de passe pour gérer les rendez-vous.</p>
+        <div class="edit-list" id="teamList"></div>
+        <h3>Ajouter un membre</h3>
+        <form class="edit-row add-row" id="addBarberForm">
+          <label>Prénom<input type="text" name="name" maxlength="30" required></label>
+          <label>Description<input type="text" name="description" maxlength="80"></label>
+          <label>Mot de passe<input type="password" name="password" minlength="6" autocomplete="new-password" required></label>
+          <div class="row-actions"><button class="btn" type="submit">Créer le compte</button></div>
+        </form>
+        <p class="form-error" id="teamError" role="alert"></p>
+      </section>
+    </div>
   </main>
 
   <script src="theme.js"></script>

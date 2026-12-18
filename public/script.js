@@ -68,6 +68,29 @@ function renderPrices() {
   }
 }
 
+// Carte d'un membre de l'équipe, avec un avatar dessiné et l'initiale du prénom.
+function renderTeam() {
+  const list = $('teamList');
+  for (const b of config.barbers) {
+    const card = document.createElement('article');
+    card.className = 'member';
+    card.innerHTML = `
+      <svg viewBox="0 0 120 120" aria-hidden="true" class="avatar">
+        <circle cx="60" cy="60" r="60" class="avatar-bg"/>
+        <circle cx="60" cy="54" r="24" class="avatar-skin"/>
+        <path d="M35 52 Q34 24 60 22 Q86 24 85 52 L80 44 Q60 32 40 44Z" class="avatar-hair"/>
+        <path d="M22 120 Q24 86 60 84 Q96 86 98 120Z" class="avatar-shirt"/>
+        <text x="60" y="112" text-anchor="middle" class="avatar-initial"></text>
+      </svg>
+      <h3></h3>
+      <p></p>`;
+    card.querySelector('.avatar-initial').textContent = b.name.charAt(0).toUpperCase();
+    card.querySelector('h3').textContent = b.name;
+    card.querySelector('p').textContent = b.description;
+    list.append(card);
+  }
+}
+
 function renderForm() {
   for (const s of config.services) {
     $('serviceChoices').append(chip({
@@ -214,6 +237,7 @@ fetch('/api/config')
   .then((data) => {
     config = data;
     renderPrices();
+    renderTeam();
     renderForm();
     loadSlots();
   })

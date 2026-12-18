@@ -1,9 +1,10 @@
 const express = require('express');
-const crypto = require('crypto');
 const path = require('path');
 const db = require('./db');
+const auth = require('./auth');
 
-// ---------- Réglages du salon (modifiez ici les prix, durées, horaires) ----------
+// ---------- Réglages du salon ----------
+// Les prestations et l'équipe se gèrent depuis l'espace super admin (/admin).
 const SALON = {
   name: 'A.B Coiffure',
   phone: '07 58 01 54 20',
@@ -13,19 +14,6 @@ const SALON = {
   daysAhead: 14, // réservation possible sur les 14 prochains jours
   timeZone: 'Europe/Paris',
 };
-
-const SERVICES = [
-  { id: 'adulte', name: 'Adulte', price: 13, duration: 30 },
-  { id: 'enfants', name: 'Enfants', price: 10, duration: 20 },
-  { id: 'barbe', name: 'Barbe', price: 7, duration: 15 },
-  { id: 'defrisage', name: 'Défrisage', price: 10, duration: 45 },
-  { id: 'masque', name: 'Masque', price: 5, duration: 15 },
-];
-
-const BARBERS = [
-  { id: 'atmane', name: 'Atmane' },
-  { id: 'bilel', name: 'Bilel' },
-];
 
 // ---------- Outils pour les dates et heures (toujours à l'heure de Paris) ----------
 
@@ -67,13 +55,27 @@ function bookableDays() {
   return Array.from({ length: SALON.daysAhead }, (_, i) => addDays(today, i));
 }
 
+// "Défrisage Pro" -> "defrisage-pro", rendu unique parmi les identifiants existants.
+function makeId(name, existingIds) {
+  const base = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'element';
+  let id = base;
+  for (let i = 2; existingIds.includes(id); i += 1) id = `${base}-${i}`;
+  return id;
+}
+
+// Membre de l'équipe tel qu'on peut l'envoyer au navigateur (sans mot de passe).
+function publicBarber(b) {
+  return { id: b.id, name: b.name, description: b.description };
+}
+
 // ---------- Logique de réservation ----------
 
 // Transforme une liste d'identifiants en prestations, avec durée et prix totaux.
-function pickServices(ids) {
+function pickServices(allServices, ids) {
   if (!Array.isArray(ids) || ids.length === 0) return null;
   const unique = [...new Set(ids)];
-  const chosen = unique.map((id) => SERVICES.find((s) => s.id === id));
+  const chosen = unique.map((id) => allServices.find((s) => s.id === id));
   if (chosen.some((s) => !s)) return null;
   return {
     list: chosen,
@@ -83,51 +85,54 @@ function pickServices(ids) {
 }
 
 // Coiffeurs libres entre start et end, selon les réservations existantes.
-function freeBarbers(bookings, start, end) {
-  return BARBERS.filter((barber) =>
+function freeBarbers(barbers, bookings, start, end) {
+  return barbers.filter((barber) =>
     !bookings.some((b) => b.barber === barber.id && b.start_min < end && start < b.end_min)
   );
 }
 
 // Heures de début possibles pour une durée et un coiffeur ("any" = peu importe).
-function availableStarts(day, bookings, duration, barberId) {
+function availableStarts(day, barbers, bookings, duration, barberId) {
   const now = parisNow();
   const starts = [];
   for (let start = SALON.openingMinutes; start + duration <= SALON.closingMinutes; start += SALON.slotStep) {
     if (day === now.day && start <= now.minutes) continue; // pas de créneau déjà passé
-    const free = freeBarbers(bookings, start, start + duration);
+    const free = freeBarbers(barbers, bookings, start, start + duration);
     const ok = barberId === 'any' ? free.length > 0 : free.some((b) => b.id === barberId);
     if (ok) starts.push(start);
   }
   return starts;
 }
 
-function isValidBarber(id) {
-  return id === 'any' || BARBERS.some((b) => b.id === id);
+function isValidBarber(barbers, id) {
+  return id === 'any' || barbers.some((b) => b.id === id);
 }
 
 // ---------- Application Express ----------
 
 const app = express();
+app.set('trust proxy', 1); // Render passe par un proxy : nécessaire pour connaître l'adresse du visiteur
 app.use(express.json({ limit: '10kb' }));
 // `extensions` permet d'ouvrir /admin au lieu de /admin.html
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
-// Informations du salon pour le site (prix, coiffeurs, jours réservables).
-app.get('/api/config', (req, res) => {
-  res.json({ salon: SALON, services: SERVICES, barbers: BARBERS, days: bookableDays() });
+// Informations du salon pour le site (prix, équipe, jours réservables).
+app.get('/api/config', async (req, res) => {
+  const [services, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
+  res.json({ salon: SALON, services, barbers: barbers.map(publicBarber), days: bookableDays() });
 });
 
 // Créneaux libres : /api/slots?day=2026-12-20&services=adulte,barbe&barber=any
 app.get('/api/slots', async (req, res) => {
   const { day, barber } = req.query;
-  const services = pickServices(String(req.query.services || '').split(','));
+  const [allServices, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
+  const services = pickServices(allServices, String(req.query.services || '').split(','));
   if (!bookableDays().includes(day)) return res.status(400).json({ error: 'Jour invalide.' });
   if (!services) return res.status(400).json({ error: 'Choisissez au moins une prestation.' });
-  if (!isValidBarber(barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
+  if (!isValidBarber(barbers, barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
 
   const bookings = await db.getBookingsForDay(day);
-  const slots = availableStarts(day, bookings, services.duration, barber).map(toTime);
+  const slots = availableStarts(day, barbers, bookings, services.duration, barber).map(toTime);
   res.json({ slots, duration: services.duration, price: services.price });
 });
 
@@ -138,12 +143,13 @@ app.post('/api/bookings', async (req, res) => {
   const phone = String(req.body?.phone || '').replace(/[\s.-]/g, '');
   const email = String(req.body?.email || '').trim().toLowerCase();
   const comment = String(req.body?.comment || '').trim();
-  const services = pickServices(req.body?.services);
+  const [allServices, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
+  const services = pickServices(allServices, req.body?.services);
   const start = toMinutes(time);
 
   if (!bookableDays().includes(day)) return res.status(400).json({ error: 'Jour invalide.' });
   if (!services) return res.status(400).json({ error: 'Choisissez au moins une prestation.' });
-  if (!isValidBarber(barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
+  if (!isValidBarber(barbers, barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
   if (start === null) return res.status(400).json({ error: 'Heure invalide.' });
   if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Indiquez votre nom (2 à 60 caractères).' });
   if (!/^(\+33|0)[1-9]\d{8}$/.test(phone)) return res.status(400).json({ error: 'Numéro de téléphone invalide (ex. 06 12 34 56 78).' });
@@ -154,8 +160,8 @@ app.post('/api/bookings', async (req, res) => {
 
   const booking = await db.bookSlot(day, (existing) => {
     // On revérifie ici, sous verrou, que le créneau est toujours libre.
-    if (!availableStarts(day, existing, services.duration, barber).includes(start)) return null;
-    const free = freeBarbers(existing, start, end);
+    if (!availableStarts(day, barbers, existing, services.duration, barber).includes(start)) return null;
+    const free = freeBarbers(barbers, existing, start, end);
     const assigned = barber === 'any' ? free[0] : free.find((b) => b.id === barber);
     return {
       day,
@@ -179,38 +185,76 @@ app.post('/api/bookings', async (req, res) => {
     day: booking.day,
     time: toTime(booking.start_min),
     endTime: toTime(booking.end_min),
-    barber: BARBERS.find((b) => b.id === booking.barber).name,
+    barber: barbers.find((b) => b.id === booking.barber).name,
     services: booking.services,
     price: booking.price,
     name: booking.client_name,
   });
 });
 
-// ---------- Espace admin (protégé par ADMIN_PASSWORD) ----------
+// ---------- Espace salon : connexion ----------
+// Super admin : nom "admin" + ADMIN_PASSWORD (défini sur Render).
+// Membres de l'équipe : leur prénom + le mot de passe choisi par le super admin.
 
-function hash(value) {
-  return crypto.createHash('sha256').update(String(value)).digest();
-}
-
-function requireAdmin(req, res, next) {
-  const expected = process.env.ADMIN_PASSWORD;
-  if (!expected) return res.status(503).json({ error: 'ADMIN_PASSWORD n\'est pas configuré sur le serveur.' });
-  const given = req.get('x-admin-password') || '';
-  // Comparaison en temps constant pour ne pas laisser deviner le mot de passe.
-  if (!crypto.timingSafeEqual(hash(given), hash(expected))) {
-    return res.status(401).json({ error: 'Mot de passe incorrect.' });
+app.post('/api/admin/login', async (req, res) => {
+  if (!process.env.ADMIN_PASSWORD) {
+    return res.status(503).json({ error: 'ADMIN_PASSWORD n\'est pas configuré sur le serveur.' });
   }
-  next();
+  if (auth.isBlocked(req.ip)) {
+    return res.status(429).json({ error: 'Trop d\'essais. Réessayez dans 15 minutes.' });
+  }
+  const name = String(req.body?.name || '').trim();
+  const password = String(req.body?.password || '');
+
+  if (name.toLowerCase() === auth.SUPER_ADMIN_NAME) {
+    if (auth.sameText(password, process.env.ADMIN_PASSWORD)) {
+      auth.clearFailures(req.ip);
+      return res.json({ token: auth.createToken('super', null), role: 'super', name: 'Super admin' });
+    }
+  } else {
+    const barbers = await db.getBarbers();
+    const barber = barbers.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    if (barber && auth.checkPassword(password, barber.password_hash)) {
+      auth.clearFailures(req.ip);
+      return res.json({ token: auth.createToken('admin', barber.id), role: 'admin', name: barber.name });
+    }
+  }
+  auth.recordFailure(req.ip);
+  res.status(401).json({ error: 'Nom ou mot de passe incorrect.' });
+});
+
+// Vérifie le jeton envoyé dans l'en-tête "Authorization: Bearer ...".
+// `superOnly` réserve la route au super admin.
+function requireLogin(superOnly = false) {
+  return async (req, res, next) => {
+    if (!process.env.ADMIN_PASSWORD) return res.status(503).json({ error: 'ADMIN_PASSWORD n\'est pas configuré sur le serveur.' });
+    const session = auth.readToken((req.get('authorization') || '').replace(/^Bearer /, ''));
+    if (!session) return res.status(401).json({ error: 'Session expirée, reconnectez-vous.' });
+    if (session.role === 'admin') {
+      // Un membre supprimé ou dont le mot de passe a été retiré perd l'accès immédiatement.
+      const barber = (await db.getBarbers()).find((b) => b.id === session.id);
+      if (!barber || !barber.password_hash) return res.status(401).json({ error: 'Ce compte n\'existe plus.' });
+      req.user = { role: 'admin', id: barber.id, name: barber.name };
+    } else {
+      req.user = { role: 'super', id: null, name: 'Super admin' };
+    }
+    if (superOnly && req.user.role !== 'super') return res.status(403).json({ error: 'Réservé au super admin.' });
+    next();
+  };
 }
 
-app.get('/api/admin/bookings', requireAdmin, async (req, res) => {
-  const bookings = await db.getBookingsFrom(parisNow().day);
+app.get('/api/admin/me', requireLogin(), (req, res) => res.json(req.user));
+
+// ---------- Rendez-vous (tous les comptes) ----------
+
+app.get('/api/admin/bookings', requireLogin(), async (req, res) => {
+  const [bookings, barbers] = await Promise.all([db.getBookingsFrom(parisNow().day), db.getBarbers()]);
   res.json(bookings.map((b) => ({
     id: b.id,
     day: b.day,
     time: toTime(b.start_min),
     endTime: toTime(b.end_min),
-    barber: BARBERS.find((x) => x.id === b.barber)?.name || b.barber,
+    barber: barbers.find((x) => x.id === b.barber)?.name || b.barber,
     services: b.services,
     price: b.price,
     name: b.client_name,
@@ -220,11 +264,111 @@ app.get('/api/admin/bookings', requireAdmin, async (req, res) => {
   })));
 });
 
-app.delete('/api/admin/bookings/:id', requireAdmin, async (req, res) => {
+app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
   const deleted = await db.deleteBooking(id);
   if (!deleted) return res.status(404).json({ error: 'Réservation introuvable.' });
+  res.json({ ok: true });
+});
+
+// ---------- Prestations (super admin) ----------
+
+// Vérifie les champs d'une prestation et renvoie { error } ou { value }.
+function readService(body) {
+  const name = String(body?.name || '').trim();
+  const price = Number(body?.price);
+  const duration = Number(body?.duration);
+  if (name.length < 2 || name.length > 40) return { error: 'Le nom doit faire entre 2 et 40 caractères.' };
+  if (!Number.isInteger(price) || price < 0 || price > 500) return { error: 'Le prix doit être un nombre entier d\'euros (0 à 500).' };
+  if (!Number.isInteger(duration) || duration < 5 || duration > 240 || duration % 5 !== 0) {
+    return { error: 'La durée doit être un multiple de 5 minutes, entre 5 et 240.' };
+  }
+  return { value: { name, price, duration } };
+}
+
+app.post('/api/admin/services', requireLogin(true), async (req, res) => {
+  const { error, value } = readService(req.body);
+  if (error) return res.status(400).json({ error });
+  const services = await db.getServices();
+  const service = await db.addService({ id: makeId(value.name, services.map((s) => s.id)), ...value });
+  res.status(201).json(service);
+});
+
+app.put('/api/admin/services/:id', requireLogin(true), async (req, res) => {
+  const { error, value } = readService(req.body);
+  if (error) return res.status(400).json({ error });
+  const service = await db.updateService(req.params.id, value);
+  if (!service) return res.status(404).json({ error: 'Prestation introuvable.' });
+  res.json(service);
+});
+
+app.delete('/api/admin/services/:id', requireLogin(true), async (req, res) => {
+  const services = await db.getServices();
+  if (services.length <= 1) return res.status(400).json({ error: 'Gardez au moins une prestation.' });
+  const deleted = await db.deleteService(req.params.id);
+  if (!deleted) return res.status(404).json({ error: 'Prestation introuvable.' });
+  res.json({ ok: true });
+});
+
+// ---------- Équipe et comptes admin (super admin) ----------
+
+app.get('/api/admin/barbers', requireLogin(true), async (req, res) => {
+  const barbers = await db.getBarbers();
+  res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash) })));
+});
+
+app.post('/api/admin/barbers', requireLogin(true), async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const description = String(req.body?.description || '').trim();
+  const password = String(req.body?.password || '');
+  const barbers = await db.getBarbers();
+
+  if (name.length < 2 || name.length > 30) return res.status(400).json({ error: 'Le prénom doit faire entre 2 et 30 caractères.' });
+  if (name.toLowerCase() === auth.SUPER_ADMIN_NAME) return res.status(400).json({ error: '« admin » est réservé au super admin.' });
+  if (barbers.some((b) => b.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'Ce prénom est déjà utilisé.' });
+  if (description.length > 80) return res.status(400).json({ error: 'La description est limitée à 80 caractères.' });
+  if (password.length < 6) return res.status(400).json({ error: 'Le mot de passe doit faire au moins 6 caractères.' });
+
+  const barber = await db.addBarber({
+    id: makeId(name, barbers.map((b) => b.id)),
+    name,
+    description,
+    password_hash: auth.hashPassword(password),
+  });
+  res.status(201).json(publicBarber(barber));
+});
+
+// Modifie la description et/ou le mot de passe (le prénom sert d'identifiant de connexion).
+app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
+  const changes = {};
+  if (req.body?.description !== undefined) {
+    const description = String(req.body.description).trim();
+    if (description.length > 80) return res.status(400).json({ error: 'La description est limitée à 80 caractères.' });
+    changes.description = description;
+  }
+  if (req.body?.password) {
+    const password = String(req.body.password);
+    if (password.length < 6) return res.status(400).json({ error: 'Le mot de passe doit faire au moins 6 caractères.' });
+    changes.password_hash = auth.hashPassword(password);
+  }
+  const updated = await db.updateBarber(req.params.id, changes);
+  if (!updated) return res.status(404).json({ error: 'Membre introuvable.' });
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
+  const barbers = await db.getBarbers();
+  const barber = barbers.find((b) => b.id === req.params.id);
+  if (!barber) return res.status(404).json({ error: 'Membre introuvable.' });
+  if (barbers.length <= 1) return res.status(400).json({ error: 'Gardez au moins un membre dans l\'équipe.' });
+  const upcoming = (await db.getBookingsFrom(parisNow().day)).filter((b) => b.barber === barber.id);
+  if (upcoming.length > 0) {
+    return res.status(409).json({
+      error: `${barber.name} a encore ${upcoming.length} rendez-vous à venir. Annulez-les d'abord.`,
+    });
+  }
+  await db.deleteBarber(barber.id);
   res.json({ ok: true });
 });
 

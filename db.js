@@ -1,28 +1,43 @@
-// Stockage des réservations.
+// Stockage des données : réservations, prestations et membres de l'équipe.
 // - Avec DATABASE_URL (Neon en production) : base PostgreSQL.
 // - Sans DATABASE_URL : mode test en mémoire, pratique en local
 //   (tout est perdu quand le serveur s'arrête).
 
 const { Pool } = require('pg');
 
+// Valeurs de départ, utilisées seulement si les tables sont vides.
+const DEFAULT_SERVICES = [
+  { id: 'adulte', name: 'Adulte', price: 13, duration: 30 },
+  { id: 'enfants', name: 'Enfants', price: 10, duration: 20 },
+  { id: 'barbe', name: 'Barbe', price: 7, duration: 15 },
+  { id: 'defrisage', name: 'Défrisage', price: 10, duration: 45 },
+  { id: 'masque', name: 'Masque', price: 5, duration: 15 },
+];
+const DEFAULT_BARBERS = [
+  { id: 'atmane', name: 'Atmane', description: 'Coupes, dégradés et barbe.' },
+  { id: 'bilel', name: 'Bilel', description: 'Coupes adultes et enfants.' },
+];
+
 let pool = null;
-const memory = [];
-let nextMemoryId = 1;
+const memory = { bookings: [], services: [], barbers: [], nextBookingId: 1, nextPosition: 1 };
 
 async function init() {
   if (!process.env.DATABASE_URL) {
-    console.warn('⚠️  DATABASE_URL absent : réservations stockées en mémoire (mode test).');
+    console.warn('⚠️  DATABASE_URL absent : données stockées en mémoire (mode test).');
+    DEFAULT_SERVICES.forEach((s) => memory.services.push({ ...s, position: memory.nextPosition++ }));
+    DEFAULT_BARBERS.forEach((b) => memory.barbers.push({ ...b, password_hash: '', position: memory.nextPosition++ }));
     return;
   }
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
-  // Crée la table au premier démarrage si elle n'existe pas encore.
+  // Crée les tables au premier démarrage, et ajoute les colonnes manquantes
+  // quand le site est mis à jour. Les données existantes sont conservées.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS bookings (
       id          SERIAL PRIMARY KEY,
       day         TEXT        NOT NULL,  -- format AAAA-MM-JJ (heure de Paris)
       start_min   INTEGER     NOT NULL,  -- minutes depuis minuit, ex. 9h30 = 570
       end_min     INTEGER     NOT NULL,
-      barber      TEXT        NOT NULL,
+      barber      TEXT        NOT NULL,  -- identifiant du coiffeur (ex. "atmane")
       services    TEXT        NOT NULL,
       price       INTEGER     NOT NULL,
       client_name TEXT        NOT NULL,
@@ -30,16 +45,137 @@ async function init() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS bookings_day_idx ON bookings (day);
-    -- Colonnes ajoutées après la première version : ajoutées si elles manquent.
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email   TEXT NOT NULL DEFAULT '';
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS comment TEXT NOT NULL DEFAULT '';
+
+    CREATE TABLE IF NOT EXISTS services (
+      id       TEXT    PRIMARY KEY,
+      name     TEXT    NOT NULL,
+      price    INTEGER NOT NULL,
+      duration INTEGER NOT NULL,
+      position SERIAL
+    );
+
+    CREATE TABLE IF NOT EXISTS barbers (
+      id            TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      description   TEXT NOT NULL DEFAULT '',
+      password_hash TEXT NOT NULL DEFAULT '',  -- vide = pas encore de mot de passe
+      position      SERIAL
+    );
   `);
+
+  const { rows: [{ count: serviceCount }] } = await pool.query('SELECT count(*)::int AS count FROM services');
+  if (serviceCount === 0) {
+    for (const s of DEFAULT_SERVICES) {
+      await pool.query('INSERT INTO services (id, name, price, duration) VALUES ($1, $2, $3, $4)', [s.id, s.name, s.price, s.duration]);
+    }
+  }
+  const { rows: [{ count: barberCount }] } = await pool.query('SELECT count(*)::int AS count FROM barbers');
+  if (barberCount === 0) {
+    for (const b of DEFAULT_BARBERS) {
+      await pool.query('INSERT INTO barbers (id, name, description) VALUES ($1, $2, $3)', [b.id, b.name, b.description]);
+    }
+  }
   console.log('Base de données connectée.');
 }
 
-// Réservations d'une journée.
+// ---------- Prestations ----------
+
+async function getServices() {
+  if (!pool) return [...memory.services].sort((a, b) => a.position - b.position);
+  const { rows } = await pool.query('SELECT id, name, price, duration FROM services ORDER BY position');
+  return rows;
+}
+
+async function addService(service) {
+  if (!pool) {
+    memory.services.push({ ...service, position: memory.nextPosition++ });
+    return service;
+  }
+  await pool.query('INSERT INTO services (id, name, price, duration) VALUES ($1, $2, $3, $4)',
+    [service.id, service.name, service.price, service.duration]);
+  return service;
+}
+
+async function updateService(id, { name, price, duration }) {
+  if (!pool) {
+    const service = memory.services.find((s) => s.id === id);
+    if (!service) return null;
+    Object.assign(service, { name, price, duration });
+    return service;
+  }
+  const { rows } = await pool.query(
+    'UPDATE services SET name = $2, price = $3, duration = $4 WHERE id = $1 RETURNING id, name, price, duration',
+    [id, name, price, duration]
+  );
+  return rows[0] || null;
+}
+
+async function deleteService(id) {
+  if (!pool) {
+    const index = memory.services.findIndex((s) => s.id === id);
+    if (index === -1) return false;
+    memory.services.splice(index, 1);
+    return true;
+  }
+  const { rowCount } = await pool.query('DELETE FROM services WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
+// ---------- Équipe (chaque membre a aussi un compte admin) ----------
+
+// Renvoie les membres AVEC leur empreinte de mot de passe : ne jamais l'envoyer au navigateur.
+async function getBarbers() {
+  if (!pool) return [...memory.barbers].sort((a, b) => a.position - b.position);
+  const { rows } = await pool.query('SELECT id, name, description, password_hash FROM barbers ORDER BY position');
+  return rows;
+}
+
+async function addBarber(barber) {
+  if (!pool) {
+    memory.barbers.push({ ...barber, position: memory.nextPosition++ });
+    return barber;
+  }
+  await pool.query('INSERT INTO barbers (id, name, description, password_hash) VALUES ($1, $2, $3, $4)',
+    [barber.id, barber.name, barber.description, barber.password_hash]);
+  return barber;
+}
+
+// `changes` peut contenir name, description et/ou password_hash.
+async function updateBarber(id, changes) {
+  if (!pool) {
+    const barber = memory.barbers.find((b) => b.id === id);
+    if (!barber) return null;
+    Object.assign(barber, changes);
+    return barber;
+  }
+  const { rows } = await pool.query(
+    `UPDATE barbers SET
+       name = COALESCE($2, name),
+       description = COALESCE($3, description),
+       password_hash = COALESCE($4, password_hash)
+     WHERE id = $1 RETURNING id`,
+    [id, changes.name ?? null, changes.description ?? null, changes.password_hash ?? null]
+  );
+  return rows[0] || null;
+}
+
+async function deleteBarber(id) {
+  if (!pool) {
+    const index = memory.barbers.findIndex((b) => b.id === id);
+    if (index === -1) return false;
+    memory.barbers.splice(index, 1);
+    return true;
+  }
+  const { rowCount } = await pool.query('DELETE FROM barbers WHERE id = $1', [id]);
+  return rowCount > 0;
+}
+
+// ---------- Réservations ----------
+
 async function getBookingsForDay(day) {
-  if (!pool) return memory.filter((b) => b.day === day);
+  if (!pool) return memory.bookings.filter((b) => b.day === day);
   const { rows } = await pool.query('SELECT * FROM bookings WHERE day = $1', [day]);
   return rows;
 }
@@ -47,14 +183,11 @@ async function getBookingsForDay(day) {
 // Toutes les réservations à partir d'une date (pour la page admin).
 async function getBookingsFrom(day) {
   if (!pool) {
-    return memory
+    return memory.bookings
       .filter((b) => b.day >= day)
       .sort((a, b) => a.day.localeCompare(b.day) || a.start_min - b.start_min);
   }
-  const { rows } = await pool.query(
-    'SELECT * FROM bookings WHERE day >= $1 ORDER BY day, start_min',
-    [day]
-  );
+  const { rows } = await pool.query('SELECT * FROM bookings WHERE day >= $1 ORDER BY day, start_min', [day]);
   return rows;
 }
 
@@ -64,10 +197,10 @@ async function getBookingsFrom(day) {
 // Un verrou par jour garantit que deux clients ne peuvent pas passer en même temps.
 async function bookSlot(day, decide) {
   if (!pool) {
-    const booking = decide(memory.filter((b) => b.day === day));
+    const booking = decide(memory.bookings.filter((b) => b.day === day));
     if (!booking) return null;
-    const saved = { id: nextMemoryId++, ...booking, created_at: new Date() };
-    memory.push(saved);
+    const saved = { id: memory.nextBookingId++, ...booking, created_at: new Date() };
+    memory.bookings.push(saved);
     return saved;
   }
 
@@ -98,16 +231,20 @@ async function bookSlot(day, decide) {
   }
 }
 
-// Supprime une réservation. Renvoie true si elle existait.
 async function deleteBooking(id) {
   if (!pool) {
-    const index = memory.findIndex((b) => b.id === id);
+    const index = memory.bookings.findIndex((b) => b.id === id);
     if (index === -1) return false;
-    memory.splice(index, 1);
+    memory.bookings.splice(index, 1);
     return true;
   }
   const { rowCount } = await pool.query('DELETE FROM bookings WHERE id = $1', [id]);
   return rowCount > 0;
 }
 
-module.exports = { init, getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking };
+module.exports = {
+  init,
+  getServices, addService, updateService, deleteService,
+  getBarbers, addBarber, updateBarber, deleteBarber,
+  getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking,
+};

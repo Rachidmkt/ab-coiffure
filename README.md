@@ -39,18 +39,28 @@ Ensuite, chaque modification envoyée sur GitHub est redéployée automatiquemen
 
 **Bon à savoir :** en offre gratuite, le site se met en veille après 15 minutes sans visite ; la première visite suivante prend environ une minute. Les réservations, elles, restent en sécurité dans Neon.
 
-## Modifier les tarifs, durées ou horaires
+## Espace salon (/admin)
 
-Tout se trouve en haut de `server.js` : `SALON` (horaires, téléphone, nombre de jours réservables), `SERVICES` (prix et durées) et `BARBERS` (coiffeurs). Le site se met à jour tout seul.
+Il y a deux types de comptes :
+
+- **Super admin** : nom `admin` et le mot de passe `ADMIN_PASSWORD` défini sur Render. Il voit les rendez-vous et, en plus, gère les **prestations** (ajouter, modifier, supprimer) et l'**équipe** (ajouter un membre avec son mot de passe, changer un mot de passe, supprimer un membre).
+- **Membre de l'équipe** : son prénom et le mot de passe choisi par le super admin. Il voit et annule les rendez-vous.
+
+Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
+
+## Modifier les horaires
+
+En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables.
 
 ## Fichiers
 
 | Fichier | Rôle |
 | --- | --- |
-| `server.js` | Serveur Express : réglages du salon, calcul des créneaux libres, API de réservation et d'admin |
-| `db.js` | Lecture et écriture des réservations (Neon, ou mémoire en local), verrou anti double réservation |
+| `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
+| `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
+| `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
 | `public/script.js` | Affiche les tarifs, charge les créneaux libres et envoie la réservation |
-| `public/admin.html` + `admin.js` | Espace salon : rendez-vous à venir, filtre par coiffeur, annulation |
+| `public/admin.html` + `admin.js` | Espace salon : rendez-vous, et pour le super admin prestations et équipe |
 | `public/theme.js` | Bouton clair / sombre (clair par défaut, choix mémorisé) |
 | `public/style.css` | Styles des deux thèmes, responsive mobile |
