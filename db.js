@@ -30,6 +30,9 @@ async function init() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
     );
     CREATE INDEX IF NOT EXISTS bookings_day_idx ON bookings (day);
+    -- Colonnes ajoutées après la première version : ajoutées si elles manquent.
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email   TEXT NOT NULL DEFAULT '';
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS comment TEXT NOT NULL DEFAULT '';
   `);
   console.log('Base de données connectée.');
 }
@@ -79,10 +82,11 @@ async function bookSlot(day, decide) {
       return null;
     }
     const { rows } = await client.query(
-      `INSERT INTO bookings (day, start_min, end_min, barber, services, price, client_name, phone)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      `INSERT INTO bookings (day, start_min, end_min, barber, services, price, client_name, phone, email, comment)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
       [booking.day, booking.start_min, booking.end_min, booking.barber,
-        booking.services, booking.price, booking.client_name, booking.phone]
+        booking.services, booking.price, booking.client_name, booking.phone,
+        booking.email, booking.comment]
     );
     await client.query('COMMIT');
     return rows[0];

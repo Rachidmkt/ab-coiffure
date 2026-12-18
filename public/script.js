@@ -153,12 +153,15 @@ form.addEventListener('submit', async (event) => {
     time: selectedValue('time'),
     name: $('name').value.trim(),
     phone: $('phone').value.trim(),
+    email: $('email').value.trim(),
+    comment: $('comment').value.trim(),
   };
 
   if (booking.services.length === 0) return (formError.textContent = 'Choisissez au moins une prestation.');
   if (!booking.time) return (formError.textContent = 'Choisissez une heure.');
   if (booking.name.length < 2) return (formError.textContent = 'Indiquez votre nom.');
   if (!booking.phone) return (formError.textContent = 'Indiquez votre numéro de téléphone.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email)) return (formError.textContent = 'Indiquez une adresse e-mail valide.');
 
   submitBtn.disabled = true;
   submitBtn.textContent = 'Envoi…';

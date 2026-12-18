@@ -136,6 +136,8 @@ app.post('/api/bookings', async (req, res) => {
   const { day, time, barber } = req.body || {};
   const name = String(req.body?.name || '').trim();
   const phone = String(req.body?.phone || '').replace(/[\s.-]/g, '');
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const comment = String(req.body?.comment || '').trim();
   const services = pickServices(req.body?.services);
   const start = toMinutes(time);
 
@@ -145,6 +147,8 @@ app.post('/api/bookings', async (req, res) => {
   if (start === null) return res.status(400).json({ error: 'Heure invalide.' });
   if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Indiquez votre nom (2 à 60 caractères).' });
   if (!/^(\+33|0)[1-9]\d{8}$/.test(phone)) return res.status(400).json({ error: 'Numéro de téléphone invalide (ex. 06 12 34 56 78).' });
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
+  if (comment.length > 500) return res.status(400).json({ error: 'Le commentaire est limité à 500 caractères.' });
 
   const end = start + services.duration;
 
@@ -162,6 +166,8 @@ app.post('/api/bookings', async (req, res) => {
       price: services.price,
       client_name: name,
       phone,
+      email,
+      comment,
     };
   });
 
@@ -209,6 +215,8 @@ app.get('/api/admin/bookings', requireAdmin, async (req, res) => {
     price: b.price,
     name: b.client_name,
     phone: b.phone,
+    email: b.email,
+    comment: b.comment,
   })));
 });
 

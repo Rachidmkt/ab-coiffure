@@ -96,7 +96,8 @@ function render() {
         <div class="admin-info">
           <strong class="who"></strong><span class="badge"></span>
           <small class="what"></small>
-          <small><a class="tel"></a></small>
+          <small><a class="tel"></a> · <a class="mail"></a></small>
+          <p class="admin-comment" hidden></p>
         </div>
         <button type="button" class="btn btn-danger">Annuler</button>`;
       li.querySelector('.admin-time').textContent = `${b.time} – ${b.endTime}`;
@@ -106,6 +107,14 @@ function render() {
       const tel = li.querySelector('.tel');
       tel.textContent = b.phone;
       tel.href = `tel:${b.phone}`;
+      const mail = li.querySelector('.mail');
+      mail.textContent = b.email || 'pas d\'e-mail';
+      if (b.email) mail.href = `mailto:${b.email}`;
+      if (b.comment) {
+        const comment = li.querySelector('.admin-comment');
+        comment.textContent = `« ${b.comment} »`;
+        comment.hidden = false;
+      }
       li.querySelector('button').addEventListener('click', () => cancelBooking(b));
       ul.append(li);
     }
