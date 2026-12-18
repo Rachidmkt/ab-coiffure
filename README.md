@@ -43,7 +43,7 @@ Ensuite, chaque modification envoyée sur GitHub est redéployée automatiquemen
 
 Il y a deux types de comptes :
 
-- **Super admin** : nom `admin` et le mot de passe `ADMIN_PASSWORD` défini sur Render. Il voit tous les rendez-vous et, en plus, gère les **prestations** (ajouter, modifier, supprimer) et l'**équipe** (ajouter un membre avec son mot de passe, changer un mot de passe, supprimer un membre).
+- **Super admin** : nom `admin` et le mot de passe `ADMIN_PASSWORD` défini sur Render. Il voit tous les rendez-vous et, en plus, gère les **prestations** (ajouter, modifier, supprimer) et l'**équipe** (ajouter un membre avec son mot de passe, ajouter ou changer sa photo, changer un mot de passe, supprimer un membre). Les photos sont recadrées et réduites automatiquement, puis stockées dans la base Neon.
 - **Membre de l'équipe** : son prénom et le mot de passe choisi par le super admin. Il voit et annule **uniquement ses propres** rendez-vous.
 
 Les deux types de comptes peuvent **ajouter un rendez-vous** (bouton « + Nouveau rendez-vous », par exemple pour un client qui appelle), jusqu'à 60 jours à l'avance, avec l'e-mail facultatif. Un membre de l'équipe ajoute seulement pour lui-même ; le super admin choisit le coiffeur.

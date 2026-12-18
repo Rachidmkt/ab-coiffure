@@ -408,7 +408,7 @@ async function loadTeam() {
     for (const b of barbers) {
       const row = el('div', 'edit-row team-row');
       const title = el('div', 'member-name');
-      title.append(el('strong', '', b.name));
+      title.append(photoBlock(b), el('strong', '', b.name));
       if (!b.hasPassword) title.append(el('span', 'badge badge-warn', 'pas de mot de passe'));
       const description = input('text', b.description, { maxLength: 80 });
       const password = input('password', '', {
@@ -424,6 +424,71 @@ async function loadTeam() {
       row.append(title, labeled('Description', description), labeled('Nouveau mot de passe', password), actions);
       list.append(row);
     }
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+}
+
+// Vignette de la photo, avec les boutons pour l'ajouter, la changer ou la retirer.
+function photoBlock(b) {
+  const block = el('div', 'photo-block');
+  const thumb = el('div', 'photo-thumb');
+  if (b.photo) {
+    const img = el('img');
+    img.src = b.photo;
+    img.alt = `Photo de ${b.name}`;
+    thumb.append(img);
+  } else {
+    thumb.textContent = b.name.charAt(0).toUpperCase();
+  }
+
+  const file = input('file', '', { accept: 'image/*', hidden: true });
+  file.addEventListener('change', () => file.files[0] && uploadPhoto(b, file.files[0]));
+  const actions = el('div', 'photo-actions');
+  actions.append(button(b.photo ? 'Changer la photo' : 'Ajouter une photo', 'link-btn', () => file.click()));
+  if (b.photo) actions.append(button('Retirer', 'link-btn link-danger', () => removePhoto(b)));
+  block.append(thumb, actions, file);
+  return block;
+}
+
+// Recadre la photo en carré au centre et la réduit à 400 × 400 px en JPEG, pour qu'elle reste légère.
+function resizePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const size = Math.min(img.naturalWidth, img.naturalHeight);
+      const canvas = document.createElement('canvas');
+      canvas.width = 400;
+      canvas.height = 400;
+      canvas.getContext('2d').drawImage(
+        img,
+        (img.naturalWidth - size) / 2, (img.naturalHeight - size) / 2, size, size,
+        0, 0, 400, 400,
+      );
+      URL.revokeObjectURL(img.src);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error('Ce fichier n\'est pas une image lisible.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function uploadPhoto(b, file) {
+  $('teamError').textContent = '';
+  try {
+    const image = await resizePhoto(file);
+    await api(`/api/admin/barbers/${encodeURIComponent(b.id)}/photo`, { method: 'PUT', body: { image } });
+    loadTeam();
+  } catch (err) {
+    $('teamError').textContent = err.message;
+  }
+}
+
+async function removePhoto(b) {
+  if (!confirm(`Retirer la photo de ${b.name} ?`)) return;
+  try {
+    await api(`/api/admin/barbers/${encodeURIComponent(b.id)}/photo`, { method: 'DELETE' });
+    loadTeam();
   } catch (err) {
     $('teamError').textContent = err.message;
   }

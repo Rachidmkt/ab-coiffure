@@ -63,6 +63,9 @@ async function init() {
       password_hash TEXT NOT NULL DEFAULT '',  -- vide = pas encore de mot de passe
       position      SERIAL
     );
+    -- Photo du membre, stockée dans la base (le disque de Render gratuit est effacé à chaque redémarrage).
+    ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo         BYTEA;
+    ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo_version INTEGER NOT NULL DEFAULT 0;
   `);
 
   const { rows: [{ count: serviceCount }] } = await pool.query('SELECT count(*)::int AS count FROM services');
@@ -126,10 +129,42 @@ async function deleteService(id) {
 // ---------- Équipe (chaque membre a aussi un compte admin) ----------
 
 // Renvoie les membres AVEC leur empreinte de mot de passe : ne jamais l'envoyer au navigateur.
+// La photo elle-même n'est pas incluse (trop lourde) : seulement son numéro de version (0 = pas de photo).
 async function getBarbers() {
-  if (!pool) return [...memory.barbers].sort((a, b) => a.position - b.position);
-  const { rows } = await pool.query('SELECT id, name, description, password_hash FROM barbers ORDER BY position');
+  if (!pool) {
+    return [...memory.barbers]
+      .sort((a, b) => a.position - b.position)
+      .map(({ photo, ...rest }) => ({ ...rest, photo_version: photo ? rest.photo_version : 0 }));
+  }
+  const { rows } = await pool.query(
+    `SELECT id, name, description, password_hash,
+            CASE WHEN photo IS NULL THEN 0 ELSE photo_version END AS photo_version
+     FROM barbers ORDER BY position`
+  );
   return rows;
+}
+
+// Photo d'un membre (image JPEG), ou null.
+async function getBarberPhoto(id) {
+  if (!pool) return memory.barbers.find((b) => b.id === id)?.photo || null;
+  const { rows } = await pool.query('SELECT photo FROM barbers WHERE id = $1', [id]);
+  return rows[0]?.photo || null;
+}
+
+// Remplace la photo (Buffer JPEG), ou la retire avec null.
+async function setBarberPhoto(id, photo) {
+  if (!pool) {
+    const barber = memory.barbers.find((b) => b.id === id);
+    if (!barber) return false;
+    barber.photo = photo;
+    barber.photo_version = (barber.photo_version || 0) + 1;
+    return true;
+  }
+  const { rowCount } = await pool.query(
+    'UPDATE barbers SET photo = $2, photo_version = photo_version + 1 WHERE id = $1',
+    [id, photo]
+  );
+  return rowCount > 0;
 }
 
 async function addBarber(barber) {
@@ -252,6 +287,6 @@ async function deleteBooking(id, barberId = null) {
 module.exports = {
   init,
   getServices, addService, updateService, deleteService,
-  getBarbers, addBarber, updateBarber, deleteBarber,
+  getBarbers, addBarber, updateBarber, deleteBarber, getBarberPhoto, setBarberPhoto,
   getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking,
 };

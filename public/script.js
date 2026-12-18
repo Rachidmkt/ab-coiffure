@@ -68,12 +68,24 @@ function renderPrices() {
   }
 }
 
-// Carte d'un membre de l'équipe, avec un avatar dessiné et l'initiale du prénom.
+// Carte d'un membre de l'équipe : sa photo, ou à défaut un avatar dessiné avec l'initiale du prénom.
 function renderTeam() {
   const list = $('teamList');
   for (const b of config.barbers) {
     const card = document.createElement('article');
     card.className = 'member';
+    if (b.photo) {
+      const img = document.createElement('img');
+      img.className = 'avatar avatar-photo';
+      img.src = b.photo;
+      img.alt = `Photo de ${b.name}`;
+      img.loading = 'lazy';
+      card.append(img, document.createElement('h3'), document.createElement('p'));
+      card.querySelector('h3').textContent = b.name;
+      card.querySelector('p').textContent = b.description;
+      list.append(card);
+      continue;
+    }
     card.innerHTML = `
       <svg viewBox="0 0 120 120" aria-hidden="true" class="avatar">
         <circle cx="60" cy="60" r="60" class="avatar-bg"/>

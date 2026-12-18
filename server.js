@@ -66,8 +66,10 @@ function makeId(name, existingIds) {
 }
 
 // Membre de l'équipe tel qu'on peut l'envoyer au navigateur (sans mot de passe).
+// L'adresse de la photo change à chaque nouvelle photo, pour que le navigateur ne garde pas l'ancienne.
 function publicBarber(b) {
-  return { id: b.id, name: b.name, description: b.description };
+  const photo = b.photo_version ? `/api/barbers/${encodeURIComponent(b.id)}/photo?v=${b.photo_version}` : null;
+  return { id: b.id, name: b.name, description: b.description, photo };
 }
 
 // ---------- Logique de réservation ----------
@@ -113,7 +115,10 @@ function isValidBarber(barbers, id) {
 
 const app = express();
 app.set('trust proxy', 1); // Render passe par un proxy : nécessaire pour connaître l'adresse du visiteur
-app.use(express.json({ limit: '10kb' }));
+// Les données envoyées sont limitées à 10 Ko, sauf pour les photos de l'équipe (300 Ko).
+const smallJson = express.json({ limit: '10kb' });
+const photoJson = express.json({ limit: '300kb' });
+app.use((req, res, next) => (req.path.endsWith('/photo') ? photoJson : smallJson)(req, res, next));
 // `extensions` permet d'ouvrir /admin au lieu de /admin.html
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
@@ -199,6 +204,14 @@ async function createBooking(input, { days, emailRequired }) {
     },
   };
 }
+
+// Photo d'un membre de l'équipe.
+app.get('/api/barbers/:id/photo', async (req, res) => {
+  const photo = await db.getBarberPhoto(req.params.id);
+  if (!photo) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  res.type('image/jpeg').send(photo);
+});
 
 // Créneaux libres : /api/slots?day=2026-12-20&services=adulte,barbe&barber=any
 app.get('/api/slots', async (req, res) => {
@@ -407,6 +420,26 @@ app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   }
   const updated = await db.updateBarber(req.params.id, changes);
   if (!updated) return res.status(404).json({ error: 'Membre introuvable.' });
+  res.json({ ok: true });
+});
+
+// Ajoute ou remplace la photo. Le navigateur l'envoie déjà recadrée et réduite en JPEG.
+app.put('/api/admin/barbers/:id/photo', requireLogin(true), async (req, res) => {
+  const match = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.image || ''));
+  const photo = match ? Buffer.from(match[1], 'base64') : null;
+  // Une image JPEG commence toujours par les octets FF D8 FF.
+  if (!photo || photo.length < 3 || photo[0] !== 0xff || photo[1] !== 0xd8 || photo[2] !== 0xff) {
+    return res.status(400).json({ error: 'Image invalide.' });
+  }
+  if (photo.length > 200 * 1024) return res.status(400).json({ error: 'Image trop lourde (200 Ko maximum).' });
+  const saved = await db.setBarberPhoto(req.params.id, photo);
+  if (!saved) return res.status(404).json({ error: 'Membre introuvable.' });
+  res.json({ ok: true });
+});
+
+app.delete('/api/admin/barbers/:id/photo', requireLogin(true), async (req, res) => {
+  const saved = await db.setBarberPhoto(req.params.id, null);
+  if (!saved) return res.status(404).json({ error: 'Membre introuvable.' });
   res.json({ ok: true });
 });
 
