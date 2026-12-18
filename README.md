@@ -46,11 +46,13 @@ Il y a deux types de comptes :
 - **Super admin** : nom `admin` et le mot de passe `ADMIN_PASSWORD` défini sur Render. Il voit tous les rendez-vous et, en plus, gère les **prestations** (ajouter, modifier, supprimer) et l'**équipe** (ajouter un membre avec son mot de passe, changer un mot de passe, supprimer un membre).
 - **Membre de l'équipe** : son prénom et le mot de passe choisi par le super admin. Il voit et annule **uniquement ses propres** rendez-vous.
 
+Les deux types de comptes peuvent **ajouter un rendez-vous** (bouton « + Nouveau rendez-vous », par exemple pour un client qui appelle), jusqu'à 60 jours à l'avance, avec l'e-mail facultatif. Un membre de l'équipe ajoute seulement pour lui-même ; le super admin choisit le coiffeur.
+
 Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
 
 ## Modifier les horaires
 
-En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables.
+En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60).
 
 ## Fichiers
 

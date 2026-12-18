@@ -418,3 +418,32 @@ input[type="number"] {
   .edit-row, .team-row, #addBarberForm { grid-template-columns: 1fr 1fr; }
   .edit-row label:first-child, .member-name, .row-actions { grid-column: 1 / -1; }
 }
+
+/* Ajout d'un rendez-vous par le salon */
+.toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem; }
+.new-booking {
+  display: grid;
+  gap: 1rem;
+  padding: 1.4rem;
+  margin-bottom: 2rem;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.new-booking h3 { margin: 0; }
+.nb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; }
+.new-booking label { display: grid; gap: 0.3rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.new-booking label[hidden] { display: none; }
+.nb-label { margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.nb-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.nb-actions p { margin: 0 auto 0 0; font-weight: 700; }
+input[type="date"], select {
+  width: 100%;
+  padding: 0.75rem 0.9rem;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}

@@ -74,6 +74,7 @@ function showLogin(message = '') {
   $('loginError').textContent = message;
   $('loginForm').hidden = false;
   $('app').hidden = true;
+  closeNewBooking();
   $('logoutBtn').hidden = true;
 }
 
@@ -214,6 +215,122 @@ async function cancelBooking(b) {
     if (user) alert(err.message);
   }
 }
+
+// ---------- Ajout d'un rendez-vous par le salon ----------
+// Un membre de l'équipe ajoute pour lui-même ; le super admin choisit le coiffeur.
+
+let catalog = null; // prestations et équipe, chargées depuis /api/config
+let nbRequest = 0;
+
+function isoDate(date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+async function openNewBooking() {
+  $('nbError').textContent = '';
+  try {
+    catalog = await (await fetch('/api/config')).json();
+  } catch {
+    $('nbError').textContent = 'Impossible de charger les prestations.';
+  }
+  if (!catalog) return;
+
+  $('nbBarberField').hidden = user.role !== 'super';
+  const barberSelect = $('nbBarber');
+  barberSelect.replaceChildren();
+  if (user.role === 'super') {
+    for (const b of catalog.barbers) barberSelect.append(new Option(b.name, b.id));
+  }
+
+  const services = $('nbServices');
+  services.replaceChildren();
+  for (const s of catalog.services) {
+    const label = el('label', 'chip');
+    const box = input('checkbox', s.id, { name: 'nbService' });
+    const span = el('span');
+    span.append(el('strong', '', s.name), el('small', '', `${s.price} € · ${s.duration} min`));
+    label.append(box, span);
+    services.append(label);
+  }
+
+  const today = new Date();
+  const max = new Date();
+  max.setDate(max.getDate() + catalog.salon.adminDaysAhead - 1);
+  $('nbDay').min = isoDate(today);
+  $('nbDay').max = isoDate(max);
+  if (!$('nbDay').value) $('nbDay').value = isoDate(today);
+
+  $('newBookingForm').hidden = false;
+  $('newBookingBtn').hidden = true;
+  loadAdminSlots();
+}
+
+function closeNewBooking() {
+  $('newBookingForm').reset();
+  $('newBookingForm').hidden = true;
+  $('newBookingBtn').hidden = false;
+}
+
+function chosenServices() {
+  return [...document.querySelectorAll('input[name="nbService"]:checked')].map((i) => i.value);
+}
+
+async function loadAdminSlots() {
+  const select = $('nbTime');
+  select.replaceChildren();
+  const ids = chosenServices();
+  const chosen = catalog.services.filter((s) => ids.includes(s.id));
+  $('nbSummary').textContent = chosen.length
+    ? `${chosen.reduce((t, s) => t + s.duration, 0)} min · ${chosen.reduce((t, s) => t + s.price, 0)} €`
+    : '';
+  if (!ids.length) {
+    select.append(new Option('Choisissez une prestation', ''));
+    return;
+  }
+
+  const requestId = ++nbRequest;
+  const params = new URLSearchParams({ day: $('nbDay').value, services: ids.join(','), barber: $('nbBarber').value || 'any' });
+  try {
+    const data = await api(`/api/admin/slots?${params}`);
+    if (requestId !== nbRequest) return;
+    if (!data.slots.length) select.append(new Option('Aucun créneau libre ce jour-là', ''));
+    for (const time of data.slots) select.append(new Option(time.replace(':', 'h'), time));
+  } catch (err) {
+    if (requestId === nbRequest) select.append(new Option(err.message, ''));
+  }
+}
+
+$('newBookingBtn').addEventListener('click', openNewBooking);
+$('nbCancel').addEventListener('click', closeNewBooking);
+['nbBarber', 'nbDay'].forEach((id) => $(id).addEventListener('change', loadAdminSlots));
+$('nbServices').addEventListener('change', loadAdminSlots);
+
+$('newBookingForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('nbError').textContent = '';
+  if (!chosenServices().length) return ($('nbError').textContent = 'Choisissez au moins une prestation.');
+  if (!$('nbTime').value) return ($('nbError').textContent = 'Choisissez une heure.');
+  try {
+    await api('/api/admin/bookings', {
+      method: 'POST',
+      body: {
+        barber: $('nbBarber').value,
+        day: $('nbDay').value,
+        time: $('nbTime').value,
+        services: chosenServices(),
+        name: $('nbName').value,
+        phone: $('nbPhone').value,
+        email: $('nbEmail').value,
+        comment: $('nbComment').value,
+      },
+    });
+    closeNewBooking();
+    loadBookings();
+  } catch (err) {
+    $('nbError').textContent = err.message;
+    loadAdminSlots(); // si le créneau a été pris entre-temps
+  }
+});
 
 // ---------- Prestations (super admin) ----------
 

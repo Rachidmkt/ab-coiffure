@@ -51,8 +51,50 @@
             <h2>Rendez-vous à venir</h2>
             <p class="section-sub" id="countText"></p>
           </div>
-          <div class="choices" id="barberFilter"></div>
+          <div class="toolbar-actions">
+            <div class="choices" id="barberFilter"></div>
+            <button type="button" class="btn" id="newBookingBtn">+ Nouveau rendez-vous</button>
+          </div>
         </div>
+
+        <!-- Ajout d'un rendez-vous par le salon -->
+        <form class="new-booking" id="newBookingForm" hidden novalidate>
+          <h3>Nouveau rendez-vous</h3>
+          <p class="nb-label">Prestations</p>
+          <div class="choices" id="nbServices"></div>
+          <div class="nb-grid">
+            <label id="nbBarberField">Coiffeur
+              <select id="nbBarber"></select>
+            </label>
+            <label>Date
+              <input type="date" id="nbDay" required>
+            </label>
+            <label>Heure
+              <select id="nbTime" required></select>
+            </label>
+          </div>
+          <div class="nb-grid">
+            <label>Nom du client
+              <input type="text" id="nbName" maxlength="60" required>
+            </label>
+            <label>Téléphone
+              <input type="tel" id="nbPhone" required>
+            </label>
+            <label><span>E-mail <span class="optional">(facultatif)</span></span>
+              <input type="email" id="nbEmail" maxlength="254">
+            </label>
+          </div>
+          <label class="nb-comment"><span>Commentaire <span class="optional">(facultatif)</span></span>
+            <textarea id="nbComment" rows="2" maxlength="500"></textarea>
+          </label>
+          <div class="nb-actions">
+            <p id="nbSummary"></p>
+            <button type="button" class="btn btn-ghost" id="nbCancel">Fermer</button>
+            <button type="submit" class="btn">Ajouter le rendez-vous</button>
+          </div>
+          <p class="form-error" id="nbError" role="alert"></p>
+        </form>
+
         <div id="bookingList"></div>
       </section>
 

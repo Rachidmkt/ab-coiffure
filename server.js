@@ -12,6 +12,7 @@ const SALON = {
   closingMinutes: 20 * 60, // 20h00 : un rendez-vous doit être terminé à cette heure
   slotStep: 15, // un créneau de départ toutes les 15 minutes
   daysAhead: 14, // réservation possible sur les 14 prochains jours
+  adminDaysAhead: 60, // le salon peut ajouter un rendez-vous jusqu'à 60 jours à l'avance
   timeZone: 'Europe/Paris',
 };
 
@@ -122,39 +123,44 @@ app.get('/api/config', async (req, res) => {
   res.json({ salon: SALON, services, barbers: barbers.map(publicBarber), days: bookableDays() });
 });
 
-// Créneaux libres : /api/slots?day=2026-12-20&services=adulte,barbe&barber=any
-app.get('/api/slots', async (req, res) => {
-  const { day, barber } = req.query;
+// ---------- Créneaux et création de rendez-vous (site public et espace salon) ----------
+
+// Calcule les créneaux libres. Renvoie { error } ou { slots, duration, price }.
+async function findSlots({ day, serviceIds, barber, days }) {
   const [allServices, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
-  const services = pickServices(allServices, String(req.query.services || '').split(','));
-  if (!bookableDays().includes(day)) return res.status(400).json({ error: 'Jour invalide.' });
-  if (!services) return res.status(400).json({ error: 'Choisissez au moins une prestation.' });
-  if (!isValidBarber(barbers, barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
+  const services = pickServices(allServices, serviceIds);
+  if (!days.includes(day)) return { error: 'Jour invalide.' };
+  if (!services) return { error: 'Choisissez au moins une prestation.' };
+  if (!isValidBarber(barbers, barber)) return { error: 'Coiffeur invalide.' };
 
   const bookings = await db.getBookingsForDay(day);
   const slots = availableStarts(day, barbers, bookings, services.duration, barber).map(toTime);
-  res.json({ slots, duration: services.duration, price: services.price });
-});
+  return { slots, duration: services.duration, price: services.price };
+}
 
-// Création d'une réservation.
-app.post('/api/bookings', async (req, res) => {
-  const { day, time, barber } = req.body || {};
-  const name = String(req.body?.name || '').trim();
-  const phone = String(req.body?.phone || '').replace(/[\s.-]/g, '');
-  const email = String(req.body?.email || '').trim().toLowerCase();
-  const comment = String(req.body?.comment || '').trim();
+// Vérifie et enregistre un rendez-vous. Renvoie { status, body } pour la réponse HTTP.
+// `emailRequired` : obligatoire sur le site, facultatif quand le salon ajoute un rendez-vous.
+async function createBooking(input, { days, emailRequired }) {
+  const { day, time, barber } = input;
+  const name = String(input.name || '').trim();
+  const phone = String(input.phone || '').replace(/[\s.-]/g, '');
+  const email = String(input.email || '').trim().toLowerCase();
+  const comment = String(input.comment || '').trim();
   const [allServices, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
-  const services = pickServices(allServices, req.body?.services);
+  const services = pickServices(allServices, input.services);
   const start = toMinutes(time);
+  const fail = (error) => ({ status: 400, body: { error } });
 
-  if (!bookableDays().includes(day)) return res.status(400).json({ error: 'Jour invalide.' });
-  if (!services) return res.status(400).json({ error: 'Choisissez au moins une prestation.' });
-  if (!isValidBarber(barbers, barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
-  if (start === null) return res.status(400).json({ error: 'Heure invalide.' });
-  if (name.length < 2 || name.length > 60) return res.status(400).json({ error: 'Indiquez votre nom (2 à 60 caractères).' });
-  if (!/^(\+33|0)[1-9]\d{8}$/.test(phone)) return res.status(400).json({ error: 'Numéro de téléphone invalide (ex. 06 12 34 56 78).' });
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
-  if (comment.length > 500) return res.status(400).json({ error: 'Le commentaire est limité à 500 caractères.' });
+  if (!days.includes(day)) return fail('Jour invalide.');
+  if (!services) return fail('Choisissez au moins une prestation.');
+  if (!isValidBarber(barbers, barber)) return fail('Coiffeur invalide.');
+  if (start === null) return fail('Heure invalide.');
+  if (name.length < 2 || name.length > 60) return fail('Indiquez le nom (2 à 60 caractères).');
+  if (!/^(\+33|0)[1-9]\d{8}$/.test(phone)) return fail('Numéro de téléphone invalide (ex. 06 12 34 56 78).');
+  if ((email || emailRequired) && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+    return fail('Adresse e-mail invalide.');
+  }
+  if (comment.length > 500) return fail('Le commentaire est limité à 500 caractères.');
 
   const end = start + services.duration;
 
@@ -178,18 +184,37 @@ app.post('/api/bookings', async (req, res) => {
   });
 
   if (!booking) {
-    return res.status(409).json({ error: 'Ce créneau vient d\'être pris. Choisissez-en un autre.' });
+    return { status: 409, body: { error: 'Ce créneau vient d\'être pris. Choisissez-en un autre.' } };
   }
+  return {
+    status: 201,
+    body: {
+      day: booking.day,
+      time: toTime(booking.start_min),
+      endTime: toTime(booking.end_min),
+      barber: barbers.find((b) => b.id === booking.barber).name,
+      services: booking.services,
+      price: booking.price,
+      name: booking.client_name,
+    },
+  };
+}
 
-  res.status(201).json({
-    day: booking.day,
-    time: toTime(booking.start_min),
-    endTime: toTime(booking.end_min),
-    barber: barbers.find((b) => b.id === booking.barber).name,
-    services: booking.services,
-    price: booking.price,
-    name: booking.client_name,
+// Créneaux libres : /api/slots?day=2026-12-20&services=adulte,barbe&barber=any
+app.get('/api/slots', async (req, res) => {
+  const result = await findSlots({
+    day: req.query.day,
+    serviceIds: String(req.query.services || '').split(','),
+    barber: req.query.barber,
+    days: bookableDays(),
   });
+  res.status(result.error ? 400 : 200).json(result);
+});
+
+// Réservation par un client sur le site.
+app.post('/api/bookings', async (req, res) => {
+  const { status, body } = await createBooking(req.body || {}, { days: bookableDays(), emailRequired: true });
+  res.status(status).json(body);
 });
 
 // ---------- Espace salon : connexion ----------
@@ -271,6 +296,33 @@ app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   const deleted = await db.deleteBooking(id, req.user.id);
   if (!deleted) return res.status(404).json({ error: 'Réservation introuvable.' });
   res.json({ ok: true });
+});
+
+// Ajout d'un rendez-vous par le salon (ex. client au téléphone), jusqu'à 60 jours à l'avance.
+// Un membre de l'équipe ne peut ajouter que pour lui-même ; le super admin pour n'importe qui.
+function adminDays() {
+  const today = parisNow().day;
+  return Array.from({ length: SALON.adminDaysAhead }, (_, i) => addDays(today, i));
+}
+
+function barberFor(req, requested) {
+  return req.user.role === 'super' ? requested : req.user.id;
+}
+
+app.get('/api/admin/slots', requireLogin(), async (req, res) => {
+  const result = await findSlots({
+    day: req.query.day,
+    serviceIds: String(req.query.services || '').split(','),
+    barber: barberFor(req, req.query.barber),
+    days: adminDays(),
+  });
+  res.status(result.error ? 400 : 200).json(result);
+});
+
+app.post('/api/admin/bookings', requireLogin(), async (req, res) => {
+  const input = { ...req.body, barber: barberFor(req, req.body?.barber) };
+  const { status, body } = await createBooking(input, { days: adminDays(), emailRequired: false });
+  res.status(status).json(body);
 });
 
 // ---------- Prestations (super admin) ----------
