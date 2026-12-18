@@ -1,0 +1,56 @@
+# A.B Coiffure
+
+Site vitrine et réservation en ligne du salon A.B Coiffure (Atmane et Bilel).
+Node.js + Express, base PostgreSQL gratuite chez Neon, hébergement gratuit sur Render.
+
+## Lancer le site sur votre ordinateur
+
+1. Installez [Node.js](https://nodejs.org) (version 20 ou plus).
+2. Dans le dossier du projet :
+   ```bash
+   npm install
+   cp .env.example .env      # puis ouvrez .env et choisissez un ADMIN_PASSWORD
+   npm run dev
+   ```
+3. Ouvrez http://localhost:3000 (site) et http://localhost:3000/admin (espace salon).
+
+Sans `DATABASE_URL`, les réservations sont gardées en mémoire et disparaissent à l'arrêt : c'est normal en local.
+
+## Mettre le site en ligne
+
+### 1. Créer la base de données (Neon, gratuit)
+1. Créez un compte sur https://neon.tech et un projet (région Europe, par exemple Frankfurt).
+2. Copiez la « connection string » (elle commence par `postgresql://`). C'est votre `DATABASE_URL`.
+   La table des réservations est créée automatiquement au premier démarrage.
+
+### 2. Envoyer le code sur GitHub
+Créez un dépôt (par exemple `ab-coiffure`) et envoyez-y ce dossier. Le fichier `.env` n'est jamais envoyé (il est dans `.gitignore`).
+
+### 3. Héberger sur Render (gratuit)
+1. Créez un compte sur https://render.com avec votre compte GitHub.
+2. **New → Web Service**, choisissez le dépôt.
+3. Réglages : Runtime `Node`, Build command `npm install`, Start command `npm start`, Instance `Free`.
+4. Dans **Environment**, ajoutez :
+   - `DATABASE_URL` : la connection string de Neon
+   - `ADMIN_PASSWORD` : le mot de passe de l'espace salon
+5. Cliquez sur **Deploy**. Le site sera en ligne à une adresse du type `https://ab-coiffure.onrender.com`.
+
+Ensuite, chaque modification envoyée sur GitHub est redéployée automatiquement.
+
+**Bon à savoir :** en offre gratuite, le site se met en veille après 15 minutes sans visite ; la première visite suivante prend environ une minute. Les réservations, elles, restent en sécurité dans Neon.
+
+## Modifier les tarifs, durées ou horaires
+
+Tout se trouve en haut de `server.js` : `SALON` (horaires, téléphone, nombre de jours réservables), `SERVICES` (prix et durées) et `BARBERS` (coiffeurs). Le site se met à jour tout seul.
+
+## Fichiers
+
+| Fichier | Rôle |
+| --- | --- |
+| `server.js` | Serveur Express : réglages du salon, calcul des créneaux libres, API de réservation et d'admin |
+| `db.js` | Lecture et écriture des réservations (Neon, ou mémoire en local), verrou anti double réservation |
+| `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
+| `public/script.js` | Affiche les tarifs, charge les créneaux libres et envoie la réservation |
+| `public/admin.html` + `admin.js` | Espace salon : rendez-vous à venir, filtre par coiffeur, annulation |
+| `public/theme.js` | Bouton clair / sombre (clair par défaut, choix mémorisé) |
+| `public/style.css` | Styles des deux thèmes, responsive mobile |

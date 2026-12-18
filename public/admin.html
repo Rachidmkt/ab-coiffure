@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Espace salon · A.B Coiffure</title>
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light';
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="container header-inner">
+      <a href="/" class="logo">A.B <span>Coiffure</span></a>
+      <nav class="nav">
+        <button class="btn btn-ghost btn-small" id="logoutBtn" type="button" hidden>Déconnexion</button>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Changer de thème">
+          <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container admin-main">
+    <form class="login" id="loginForm">
+      <h2>Espace salon</h2>
+      <label for="password">Mot de passe</label>
+      <input type="password" id="password" autocomplete="current-password" required>
+      <button class="btn" type="submit">Se connecter</button>
+      <p class="form-error" id="loginError" role="alert"></p>
+    </form>
+
+    <section id="dashboard" hidden>
+      <div class="admin-toolbar">
+        <div>
+          <h2>Rendez-vous à venir</h2>
+          <p class="section-sub" id="countText"></p>
+        </div>
+        <div class="choices" id="barberFilter"></div>
+      </div>
+      <div id="bookingList"></div>
+    </section>
+  </main>
+
+  <script src="theme.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

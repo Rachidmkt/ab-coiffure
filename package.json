@@ -1,0 +1,17 @@
+{
+  "name": "ab-coiffure",
+  "version": "1.0.0",
+  "description": "Site vitrine et réservation en ligne du salon A.B Coiffure",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --env-file=.env server.js"
+  },
+  "engines": {
+    "node": ">=20.6"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.13.0"
+  }
+}
