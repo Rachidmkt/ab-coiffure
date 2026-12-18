@@ -47,6 +47,8 @@ async function init() {
     CREATE INDEX IF NOT EXISTS bookings_day_idx ON bookings (day);
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS email   TEXT NOT NULL DEFAULT '';
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS comment TEXT NOT NULL DEFAULT '';
+    -- "booking" = rendez-vous d'un client, "block" = créneau bloqué (coiffeur indisponible).
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS kind    TEXT NOT NULL DEFAULT 'booking';
 
     CREATE TABLE IF NOT EXISTS services (
       id       TEXT    PRIMARY KEY,
@@ -237,7 +239,7 @@ async function bookSlot(day, decide) {
   if (!pool) {
     const booking = decide(memory.bookings.filter((b) => b.day === day));
     if (!booking) return null;
-    const saved = { id: memory.nextBookingId++, ...booking, created_at: new Date() };
+    const saved = { id: memory.nextBookingId++, kind: 'booking', ...booking, created_at: new Date() };
     memory.bookings.push(saved);
     return saved;
   }
@@ -253,11 +255,11 @@ async function bookSlot(day, decide) {
       return null;
     }
     const { rows } = await client.query(
-      `INSERT INTO bookings (day, start_min, end_min, barber, services, price, client_name, phone, email, comment)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      `INSERT INTO bookings (day, start_min, end_min, barber, services, price, client_name, phone, email, comment, kind)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
       [booking.day, booking.start_min, booking.end_min, booking.barber,
         booking.services, booking.price, booking.client_name, booking.phone,
-        booking.email, booking.comment]
+        booking.email, booking.comment, booking.kind || 'booking']
     );
     await client.query('COMMIT');
     return rows[0];
@@ -269,17 +271,18 @@ async function bookSlot(day, decide) {
   }
 }
 
-// Supprime une réservation et la renvoie (null si introuvable).
-// Avec `barberId`, seulement si elle appartient à ce coiffeur.
-async function deleteBooking(id, barberId = null) {
+// Supprime un rendez-vous ("booking") ou un créneau bloqué ("block") et le renvoie (null si introuvable).
+// Avec `barberId`, seulement s'il appartient à ce coiffeur.
+async function deleteBooking(id, barberId = null, kind = 'booking') {
   if (!pool) {
-    const index = memory.bookings.findIndex((b) => b.id === id && (!barberId || b.barber === barberId));
+    const index = memory.bookings.findIndex((b) =>
+      b.id === id && b.kind === kind && (!barberId || b.barber === barberId));
     if (index === -1) return null;
     return memory.bookings.splice(index, 1)[0];
   }
   const { rows } = await pool.query(
-    'DELETE FROM bookings WHERE id = $1 AND ($2::text IS NULL OR barber = $2) RETURNING *',
-    [id, barberId]
+    'DELETE FROM bookings WHERE id = $1 AND kind = $3 AND ($2::text IS NULL OR barber = $2) RETURNING *',
+    [id, barberId, kind]
   );
   return rows[0] || null;
 }

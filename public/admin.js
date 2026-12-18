@@ -75,6 +75,7 @@ function showLogin(message = '') {
   $('loginForm').hidden = false;
   $('app').hidden = true;
   closeNewBooking();
+  closeNewBlock();
   $('logoutBtn').hidden = true;
 }
 
@@ -159,8 +160,9 @@ function renderFilter() {
 function renderBookings() {
   renderFilter();
   const visible = bookings.filter((b) => filter === 'Tous' || b.barber === filter);
+  const count = visible.filter((b) => b.kind === 'booking').length;
   const mine = user.role === 'super' ? '' : ' pour vous';
-  $('countText').textContent = visible.length ? `${visible.length} rendez-vous${mine}` : `Aucun rendez-vous à venir${mine}.`;
+  $('countText').textContent = count ? `${count} rendez-vous${mine}` : `Aucun rendez-vous à venir${mine}.`;
 
   // Regroupe les rendez-vous par jour
   const byDay = new Map();
@@ -175,6 +177,10 @@ function renderBookings() {
     const section = el('section', 'admin-day');
     const ul = el('ul', 'admin-list');
     for (const b of items) {
+      if (b.kind === 'block') {
+        ul.append(blockItem(b));
+        continue;
+      }
       const li = el('li', 'admin-item');
       const info = el('div', 'admin-info');
       info.append(el('strong', '', b.name), el('span', 'badge', b.barber), el('small', '', `${b.services} · ${b.price} €`));
@@ -202,6 +208,30 @@ function renderBookings() {
     }
     section.append(el('h3', '', formatDay(day)), ul);
     list.append(section);
+  }
+}
+
+// Ligne d'un créneau bloqué dans la liste, avec un bouton pour le débloquer.
+function blockItem(b) {
+  const li = el('li', 'admin-item admin-block');
+  const info = el('div', 'admin-info');
+  info.append(el('strong', '', 'Indisponible'), el('span', 'badge', b.barber));
+  if (b.comment) info.append(el('small', '', b.comment));
+  li.append(
+    el('div', 'admin-time', `${b.time} – ${b.endTime}`),
+    info,
+    button('Débloquer', 'btn btn-ghost btn-small', () => unblock(b)),
+  );
+  return li;
+}
+
+async function unblock(b) {
+  if (!confirm(`Débloquer ${b.time} – ${b.endTime} le ${formatDay(b.day)} pour ${b.barber} ?`)) return;
+  try {
+    await api(`/api/admin/blocks/${b.id}`, { method: 'DELETE' });
+    loadBookings();
+  } catch (err) {
+    if (user) alert(err.message);
   }
 }
 
@@ -301,7 +331,10 @@ async function loadAdminSlots() {
   }
 }
 
-$('newBookingBtn').addEventListener('click', openNewBooking);
+$('newBookingBtn').addEventListener('click', () => {
+  closeNewBlock();
+  openNewBooking();
+});
 $('nbCancel').addEventListener('click', closeNewBooking);
 ['nbBarber', 'nbDay'].forEach((id) => $(id).addEventListener('change', loadAdminSlots));
 $('nbServices').addEventListener('change', loadAdminSlots);
@@ -330,6 +363,82 @@ $('newBookingForm').addEventListener('submit', async (event) => {
   } catch (err) {
     $('nbError').textContent = err.message;
     loadAdminSlots(); // si le créneau a été pris entre-temps
+  }
+});
+
+// ---------- Bloquer un créneau ----------
+
+function timeOptions(select, from, to, selected) {
+  select.replaceChildren();
+  for (let m = from; m <= to; m += catalog.salon.slotStep) {
+    const value = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    select.append(new Option(value.replace(':', 'h'), value, false, value === selected));
+  }
+}
+
+async function openNewBlock() {
+  $('blError').textContent = '';
+  try {
+    catalog = await (await fetch('/api/config')).json();
+  } catch {
+    $('blError').textContent = 'Chargement impossible.';
+    return;
+  }
+  const { openingMinutes, closingMinutes, slotStep, adminDaysAhead } = catalog.salon;
+  $('blBarberField').hidden = user.role !== 'super';
+  $('blBarber').replaceChildren();
+  if (user.role === 'super') {
+    for (const b of catalog.barbers) $('blBarber').append(new Option(b.name, b.id));
+  }
+  timeOptions($('blStart'), openingMinutes, closingMinutes - slotStep, '12:00');
+  timeOptions($('blEnd'), openingMinutes + slotStep, closingMinutes, '14:00');
+  const max = new Date();
+  max.setDate(max.getDate() + adminDaysAhead - 1);
+  $('blDay').min = isoDate(new Date());
+  $('blDay').max = isoDate(max);
+  if (!$('blDay').value) $('blDay').value = isoDate(new Date());
+
+  closeNewBooking();
+  $('newBlockForm').hidden = false;
+  $('newBlockBtn').hidden = true;
+}
+
+function closeNewBlock() {
+  $('newBlockForm').reset();
+  $('newBlockForm').hidden = true;
+  $('newBlockBtn').hidden = false;
+  $('blStart').disabled = false;
+  $('blEnd').disabled = false;
+}
+
+$('newBlockBtn').addEventListener('click', openNewBlock);
+$('blCancel').addEventListener('click', closeNewBlock);
+$('blAllDay').addEventListener('change', () => {
+  $('blStart').disabled = $('blAllDay').checked;
+  $('blEnd').disabled = $('blAllDay').checked;
+});
+
+$('newBlockForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('blError').textContent = '';
+  const allDay = $('blAllDay').checked;
+  const first = $('blStart').options[0].value;
+  const last = $('blEnd').options[$('blEnd').options.length - 1].value;
+  try {
+    await api('/api/admin/blocks', {
+      method: 'POST',
+      body: {
+        barber: $('blBarber').value,
+        day: $('blDay').value,
+        start: allDay ? first : $('blStart').value,
+        end: allDay ? last : $('blEnd').value,
+        reason: $('blReason').value,
+      },
+    });
+    closeNewBlock();
+    loadBookings();
+  } catch (err) {
+    $('blError').textContent = err.message;
   }
 });
 

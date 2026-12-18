@@ -48,6 +48,8 @@ Il y a deux types de comptes :
 
 Les deux types de comptes peuvent **ajouter un rendez-vous** (bouton « + Nouveau rendez-vous », par exemple pour un client qui appelle), jusqu'à 60 jours à l'avance, avec l'e-mail facultatif. Un membre de l'équipe ajoute seulement pour lui-même ; le super admin choisit le coiffeur.
 
+Chaque compte peut aussi **bloquer un créneau** quand un coiffeur n'est pas disponible (une plage horaire ou toute la journée, avec un motif facultatif). Les clients ne peuvent plus réserver sur cette période. Un membre de l'équipe bloque seulement ses créneaux, le super admin ceux de tout le monde. Si des rendez-vous existent déjà sur la période, il faut d'abord les annuler (le client est prévenu par e-mail).
+
 Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
 
 ## E-mails aux clients (Brevo)

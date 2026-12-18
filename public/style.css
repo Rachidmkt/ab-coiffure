@@ -467,3 +467,10 @@ input[type="date"], select {
   .logo-text { display: none; }
   .logo img { width: 40px; height: 40px; }
 }
+
+/* Créneaux bloqués */
+.admin-block { background: repeating-linear-gradient(135deg, var(--surface), var(--surface) 10px, var(--surface-2) 10px, var(--surface-2) 20px); border-style: dashed; }
+.admin-block .admin-time, .admin-block strong { color: var(--muted); }
+.check { display: flex !important; align-items: center; gap: 0.5rem; font-size: 0.95rem !important; color: var(--text) !important; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+select:disabled { opacity: 0.5; }

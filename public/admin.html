@@ -55,6 +55,7 @@
           </div>
           <div class="toolbar-actions">
             <div class="choices" id="barberFilter"></div>
+            <button type="button" class="btn btn-ghost" id="newBlockBtn">Bloquer un créneau</button>
             <button type="button" class="btn" id="newBookingBtn">+ Nouveau rendez-vous</button>
           </div>
         </div>
@@ -95,6 +96,35 @@
             <button type="submit" class="btn">Ajouter le rendez-vous</button>
           </div>
           <p class="form-error" id="nbError" role="alert"></p>
+        </form>
+
+        <!-- Créneaux bloqués : le coiffeur n'est pas disponible -->
+        <form class="new-booking" id="newBlockForm" hidden novalidate>
+          <h3>Bloquer un créneau</h3>
+          <p class="hint">Les clients ne pourront pas réserver sur cette période.</p>
+          <div class="nb-grid">
+            <label id="blBarberField">Coiffeur
+              <select id="blBarber"></select>
+            </label>
+            <label>Date
+              <input type="date" id="blDay" required>
+            </label>
+            <label>De
+              <select id="blStart"></select>
+            </label>
+            <label>À
+              <select id="blEnd"></select>
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="blAllDay"> Toute la journée</label>
+          <label><span>Motif <span class="optional">(facultatif, visible seulement par le salon)</span></span>
+            <input type="text" id="blReason" maxlength="100">
+          </label>
+          <div class="nb-actions">
+            <button type="button" class="btn btn-ghost" id="blCancel">Fermer</button>
+            <button type="submit" class="btn">Bloquer</button>
+          </div>
+          <p class="form-error" id="blError" role="alert"></p>
         </form>
 
         <div id="bookingList"></div>

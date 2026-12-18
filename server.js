@@ -296,6 +296,7 @@ app.get('/api/admin/bookings', requireLogin(), async (req, res) => {
   const [bookings, barbers] = await Promise.all([db.getBookingsFrom(parisNow().day, req.user.id), db.getBarbers()]);
   res.json(bookings.map((b) => ({
     id: b.id,
+    kind: b.kind,
     day: b.day,
     time: toTime(b.start_min),
     endTime: toTime(b.end_min),
@@ -341,6 +342,65 @@ function adminDays() {
 function barberFor(req, requested) {
   return req.user.role === 'super' ? requested : req.user.id;
 }
+
+// ---------- Créneaux bloqués (coiffeur indisponible) ----------
+// Un créneau bloqué est enregistré comme une réservation de type "block" : il occupe le coiffeur,
+// donc il disparaît automatiquement de la réservation en ligne.
+// Un membre de l'équipe bloque seulement ses créneaux ; le super admin ceux de tout le monde.
+
+app.post('/api/admin/blocks', requireLogin(), async (req, res) => {
+  const barbers = await db.getBarbers();
+  const barberId = barberFor(req, req.body?.barber);
+  const { day } = req.body || {};
+  const start = toMinutes(req.body?.start);
+  const end = toMinutes(req.body?.end);
+  const reason = String(req.body?.reason || '').trim();
+
+  if (!barbers.some((b) => b.id === barberId)) return res.status(400).json({ error: 'Choisissez un coiffeur.' });
+  if (!adminDays().includes(day)) return res.status(400).json({ error: 'Date invalide (60 jours maximum).' });
+  if (start === null || end === null || start % SALON.slotStep || end % SALON.slotStep
+    || start < SALON.openingMinutes || end > SALON.closingMinutes || start >= end) {
+    return res.status(400).json({ error: 'Horaires invalides.' });
+  }
+  if (reason.length > 100) return res.status(400).json({ error: 'Le motif est limité à 100 caractères.' });
+
+  let conflicts = [];
+  const block = await db.bookSlot(day, (existing) => {
+    conflicts = existing.filter((b) => b.barber === barberId && b.start_min < end && start < b.end_min);
+    if (conflicts.length > 0) return null;
+    return {
+      kind: 'block',
+      day,
+      start_min: start,
+      end_min: end,
+      barber: barberId,
+      services: '',
+      price: 0,
+      client_name: '',
+      phone: '',
+      email: '',
+      comment: reason,
+    };
+  });
+
+  if (!block) {
+    const clients = conflicts.filter((b) => b.kind === 'booking');
+    const error = clients.length
+      ? `Il y a déjà ${clients.length} rendez-vous sur cette période (${clients.map((b) => toTime(b.start_min)).join(', ')}). `
+        + `${clients.length > 1 ? 'Annulez-les' : 'Annulez-le'} d'abord.`
+      : 'Cette période chevauche un créneau déjà bloqué.';
+    return res.status(409).json({ error });
+  }
+  res.status(201).json({ ok: true });
+});
+
+app.delete('/api/admin/blocks/:id', requireLogin(), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
+  const deleted = await db.deleteBooking(id, req.user.id, 'block');
+  if (!deleted) return res.status(404).json({ error: 'Créneau bloqué introuvable.' });
+  res.json({ ok: true });
+});
 
 app.get('/api/admin/slots', requireLogin(), async (req, res) => {
   const result = await findSlots({
@@ -468,7 +528,8 @@ app.delete('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   const barber = barbers.find((b) => b.id === req.params.id);
   if (!barber) return res.status(404).json({ error: 'Membre introuvable.' });
   if (barbers.length <= 1) return res.status(400).json({ error: 'Gardez au moins un membre dans l\'équipe.' });
-  const upcoming = (await db.getBookingsFrom(parisNow().day)).filter((b) => b.barber === barber.id);
+  const upcoming = (await db.getBookingsFrom(parisNow().day))
+    .filter((b) => b.barber === barber.id && b.kind === 'booking');
   if (upcoming.length > 0) {
     return res.status(409).json({
       error: `${barber.name} a encore ${upcoming.length} rendez-vous à venir. Annulez-les d'abord.`,
