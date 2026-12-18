@@ -180,14 +180,17 @@ async function getBookingsForDay(day) {
   return rows;
 }
 
-// Toutes les réservations à partir d'une date (pour la page admin).
-async function getBookingsFrom(day) {
+// Réservations à partir d'une date (page admin). Avec `barberId`, seulement celles de ce coiffeur.
+async function getBookingsFrom(day, barberId = null) {
   if (!pool) {
     return memory.bookings
-      .filter((b) => b.day >= day)
+      .filter((b) => b.day >= day && (!barberId || b.barber === barberId))
       .sort((a, b) => a.day.localeCompare(b.day) || a.start_min - b.start_min);
   }
-  const { rows } = await pool.query('SELECT * FROM bookings WHERE day >= $1 ORDER BY day, start_min', [day]);
+  const { rows } = await pool.query(
+    'SELECT * FROM bookings WHERE day >= $1 AND ($2::text IS NULL OR barber = $2) ORDER BY day, start_min',
+    [day, barberId]
+  );
   return rows;
 }
 
@@ -231,14 +234,18 @@ async function bookSlot(day, decide) {
   }
 }
 
-async function deleteBooking(id) {
+// Supprime une réservation. Avec `barberId`, seulement si elle appartient à ce coiffeur.
+async function deleteBooking(id, barberId = null) {
   if (!pool) {
-    const index = memory.bookings.findIndex((b) => b.id === id);
+    const index = memory.bookings.findIndex((b) => b.id === id && (!barberId || b.barber === barberId));
     if (index === -1) return false;
     memory.bookings.splice(index, 1);
     return true;
   }
-  const { rowCount } = await pool.query('DELETE FROM bookings WHERE id = $1', [id]);
+  const { rowCount } = await pool.query(
+    'DELETE FROM bookings WHERE id = $1 AND ($2::text IS NULL OR barber = $2)',
+    [id, barberId]
+  );
   return rowCount > 0;
 }
 

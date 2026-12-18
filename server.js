@@ -245,10 +245,11 @@ function requireLogin(superOnly = false) {
 
 app.get('/api/admin/me', requireLogin(), (req, res) => res.json(req.user));
 
-// ---------- Rendez-vous (tous les comptes) ----------
+// ---------- Rendez-vous ----------
+// Le super admin voit tous les rendez-vous ; un membre de l'équipe seulement les siens.
 
 app.get('/api/admin/bookings', requireLogin(), async (req, res) => {
-  const [bookings, barbers] = await Promise.all([db.getBookingsFrom(parisNow().day), db.getBarbers()]);
+  const [bookings, barbers] = await Promise.all([db.getBookingsFrom(parisNow().day, req.user.id), db.getBarbers()]);
   res.json(bookings.map((b) => ({
     id: b.id,
     day: b.day,
@@ -267,7 +268,7 @@ app.get('/api/admin/bookings', requireLogin(), async (req, res) => {
 app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
-  const deleted = await db.deleteBooking(id);
+  const deleted = await db.deleteBooking(id, req.user.id);
   if (!deleted) return res.status(404).json({ error: 'Réservation introuvable.' });
   res.json({ ok: true });
 });

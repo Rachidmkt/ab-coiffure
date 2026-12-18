@@ -137,7 +137,9 @@ async function loadBookings() {
   }
 }
 
+// Filtre par coiffeur : utile seulement au super admin, qui voit tout le monde.
 function renderFilter() {
+  $('barberFilter').hidden = user.role !== 'super';
   const names = ['Tous', ...new Set(bookings.map((b) => b.barber))];
   if (!names.includes(filter)) filter = 'Tous';
   const container = $('barberFilter');
@@ -156,7 +158,8 @@ function renderFilter() {
 function renderBookings() {
   renderFilter();
   const visible = bookings.filter((b) => filter === 'Tous' || b.barber === filter);
-  $('countText').textContent = visible.length ? `${visible.length} rendez-vous` : 'Aucun rendez-vous à venir.';
+  const mine = user.role === 'super' ? '' : ' pour vous';
+  $('countText').textContent = visible.length ? `${visible.length} rendez-vous${mine}` : `Aucun rendez-vous à venir${mine}.`;
 
   // Regroupe les rendez-vous par jour
   const byDay = new Map();
