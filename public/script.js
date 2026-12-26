@@ -32,7 +32,7 @@ function chip({ type, name, value, title, subtitle, checked }) {
   input.type = type;
   input.name = name;
   input.value = value;
-  input.checked = Boolean(checked);
+  input.defaultChecked = Boolean(checked); // repris par form.reset()
   const span = document.createElement('span');
   const strong = document.createElement('strong');
   strong.textContent = title;
@@ -56,50 +56,87 @@ function selectedValue(name) {
 
 // ---------- Affichage initial ----------
 
-function renderPrices() {
-  const list = $('priceList');
+// Minutes écoulées depuis minuit, à l'heure du salon.
+function salonMinutes() {
+  const parts = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: config.salon.timeZone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  return get('hour') * 60 + get('minute');
+}
+
+function formatHour(minutes) {
+  const m = minutes % 60;
+  return `${Math.floor(minutes / 60)}h${m ? String(m).padStart(2, '0') : ''}`;
+}
+
+function renderOpenStatus() {
+  const { openingMinutes, closingMinutes } = config.salon;
+  const now = salonMinutes();
+  const open = now >= openingMinutes && now < closingMinutes;
+  const status = $('openStatus');
+  status.textContent = open ? `Ouvert, jusqu'à ${formatHour(closingMinutes)}` : `Fermé, ouvre à ${formatHour(openingMinutes)}`;
+  status.classList.toggle('is-open', open);
+  status.hidden = false;
+}
+
+// Prix de la vitrine : chaque rond est un bouton qui coche la prestation dans le formulaire.
+function renderWindow() {
   for (const s of config.services) {
-    const li = document.createElement('li');
-    li.innerHTML = '<div class="name"></div><div class="price"></div><div class="duration"></div>';
-    li.querySelector('.name').textContent = s.name;
-    li.querySelector('.price').textContent = `${s.price} €`;
-    li.querySelector('.duration').textContent = `Environ ${formatDuration(s.duration)}`;
-    list.append(li);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'vinyl';
+    button.dataset.service = s.id;
+    button.setAttribute('aria-pressed', 'false');
+    button.innerHTML = `
+      <svg viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="48" class="vinyl-disc"/>
+        <path d="M12.5 20A48 48 0 1 0 87.5 20A44.5 44.5 0 1 1 12.5 20Z" class="vinyl-crescent"/>
+      </svg>
+      <span class="vinyl-name"></span>
+      <span class="vinyl-price"></span>`;
+    button.querySelector('.vinyl-name').textContent = s.name;
+    button.querySelector('.vinyl-price').textContent = `${s.price} €`;
+    button.addEventListener('click', () => {
+      startNewBooking(); // si une confirmation est encore affichée
+      const input = [...form.querySelectorAll('input[name="service"]')].find((i) => i.value === s.id);
+      input.checked = !input.checked;
+      loadSlots();
+    });
+    $('windowPrices').append(button);
   }
 }
 
-// Carte d'un membre de l'équipe : sa photo, ou à défaut un avatar dessiné avec l'initiale du prénom.
+// Membre de l'équipe : sa photo, ou à défaut l'initiale de son prénom.
 function renderTeam() {
-  const list = $('teamList');
   for (const b of config.barbers) {
     const card = document.createElement('article');
     card.className = 'member';
+    card.innerHTML = '<div><h3></h3><p></p><a href="#reserver" class="member-link"></a></div>';
+    let portrait;
     if (b.photo) {
-      const img = document.createElement('img');
-      img.className = 'avatar avatar-photo';
-      img.src = b.photo;
-      img.alt = `Photo de ${b.name}`;
-      img.loading = 'lazy';
-      card.append(img, document.createElement('h3'), document.createElement('p'));
-      card.querySelector('h3').textContent = b.name;
-      card.querySelector('p').textContent = b.description;
-      list.append(card);
-      continue;
+      portrait = document.createElement('img');
+      portrait.src = b.photo;
+      portrait.alt = `Photo de ${b.name}`;
+      portrait.loading = 'lazy';
+    } else {
+      portrait = document.createElement('span');
+      portrait.textContent = b.name.charAt(0).toUpperCase();
+      portrait.setAttribute('aria-hidden', 'true');
     }
-    card.innerHTML = `
-      <svg viewBox="0 0 120 120" aria-hidden="true" class="avatar">
-        <circle cx="60" cy="60" r="60" class="avatar-bg"/>
-        <circle cx="60" cy="54" r="24" class="avatar-skin"/>
-        <path d="M35 52 Q34 24 60 22 Q86 24 85 52 L80 44 Q60 32 40 44Z" class="avatar-hair"/>
-        <path d="M22 120 Q24 86 60 84 Q96 86 98 120Z" class="avatar-shirt"/>
-        <text x="60" y="112" text-anchor="middle" class="avatar-initial"></text>
-      </svg>
-      <h3></h3>
-      <p></p>`;
-    card.querySelector('.avatar-initial').textContent = b.name.charAt(0).toUpperCase();
+    portrait.className = 'portrait';
+    card.prepend(portrait);
     card.querySelector('h3').textContent = b.name;
     card.querySelector('p').textContent = b.description;
-    list.append(card);
+    const link = card.querySelector('a');
+    link.textContent = `Réserver avec ${b.name}`;
+    link.addEventListener('click', () => {
+      startNewBooking();
+      const input = [...form.querySelectorAll('input[name="barber"]')].find((i) => i.value === b.id);
+      input.checked = true;
+      loadSlots();
+    });
+    $('teamList').append(card);
   }
 }
 
@@ -107,36 +144,91 @@ function renderForm() {
   for (const s of config.services) {
     $('serviceChoices').append(chip({
       type: 'checkbox', name: 'service', value: s.id,
-      title: s.name, subtitle: `${s.price} € · ${formatDuration(s.duration)}`,
+      title: s.name, subtitle: `${s.price} €, ${formatDuration(s.duration)}`,
     }));
   }
 
-  $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: 'any', title: 'Peu importe', subtitle: 'Le premier libre', checked: true }));
+  // « Peu importe » n'a de sens que s'il y a plusieurs coiffeurs.
+  const several = config.barbers.length !== 1;
+  if (several) {
+    $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: 'any', title: 'Peu importe', subtitle: 'Le premier libre', checked: true }));
+  }
   for (const b of config.barbers) {
-    $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: b.id, title: b.name }));
+    $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: b.id, title: b.name, checked: !several }));
   }
 
+  // Après la fermeture, on propose directement le lendemain.
+  const firstDay = salonMinutes() >= config.salon.closingMinutes ? 1 : 0;
   config.days.forEach((day, i) => {
-    const subtitle = i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : formatDay(day, { weekday: 'short' });
-    $('dayChoices').append(chip({
+    const label = chip({
       type: 'radio', name: 'day', value: day,
-      title: formatDay(day, { day: 'numeric', month: 'short' }), subtitle, checked: i === 0,
-    }));
+      title: formatDay(day, { day: 'numeric' }), subtitle: formatDay(day, { month: 'short' }), checked: i === firstDay,
+    });
+    const weekday = document.createElement('small');
+    weekday.textContent = i === 0 ? 'auj.' : formatDay(day, { weekday: 'short' });
+    label.querySelector('span').prepend(weekday);
+    label.querySelector('input').setAttribute('aria-label', formatDay(day, { weekday: 'long', day: 'numeric', month: 'long' }));
+    $('dayChoices').append(label);
   });
 }
 
 // ---------- Créneaux et récapitulatif ----------
 
+// Met à jour le ticket, le rebord de la vitrine et les ronds sélectionnés.
 function updateSummary() {
   const ids = selectedServices();
-  if (ids.length === 0) {
-    $('summaryText').textContent = 'Aucune prestation choisie.';
-    return;
-  }
   const chosen = config.services.filter((s) => ids.includes(s.id));
   const price = chosen.reduce((sum, s) => sum + s.price, 0);
   const duration = chosen.reduce((sum, s) => sum + s.duration, 0);
-  $('summaryText').textContent = `${chosen.map((s) => s.name).join(' + ')} · ${formatDuration(duration)} · ${price} €`;
+
+  for (const button of document.querySelectorAll('.vinyl')) {
+    button.setAttribute('aria-pressed', String(ids.includes(button.dataset.service)));
+  }
+
+  $('sillText').textContent = chosen.length
+    ? `${chosen.map((s) => s.name).join(' + ')}, ${formatDuration(duration)}, ${price} €`
+    : 'Touchez vos prestations dans la vitrine.';
+  $('sillBtn').textContent = chosen.length ? "Choisir l'heure" : 'Réserver';
+  $('sillBtn').href = chosen.length ? '#etape-jour' : '#reserver';
+
+  $('ticketLines').replaceChildren(...chosen.map((s) => {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    const amount = document.createElement('span');
+    name.textContent = s.name;
+    amount.textContent = `${s.price} €`;
+    li.append(name, amount);
+    return li;
+  }));
+
+  const time = selectedValue('time');
+  const barber = config.barbers.find((b) => b.id === selectedValue('barber'));
+  const day = formatDay(selectedValue('day'), { weekday: 'long', day: 'numeric', month: 'long' });
+  $('ticketWhen').textContent = chosen.length
+    ? `${day}${time ? ` à ${time.replace(':', 'h')}` : ', heure à choisir'}${barber ? `, avec ${barber.name}` : ''}`
+    : 'Choisissez une prestation pour voir les heures libres.';
+  $('ticketDuration').textContent = chosen.length ? `Environ ${formatDuration(duration)}` : 'Total';
+  $('ticketPrice').textContent = `${price} €`;
+}
+
+// Range les heures par moment de la journée pour les retrouver plus vite.
+function renderSlots(times) {
+  const groups = [
+    ['Matin', (h) => h < 12],
+    ['Après-midi', (h) => h >= 12 && h < 17],
+    ['Fin de journée', (h) => h >= 17],
+  ];
+  for (const [title, matches] of groups) {
+    const inGroup = times.filter((t) => matches(Number(t.split(':')[0])));
+    if (inGroup.length === 0) continue;
+    const heading = document.createElement('p');
+    heading.className = 'slot-title';
+    heading.textContent = title;
+    const row = document.createElement('div');
+    row.className = 'slot-row';
+    row.append(...inGroup.map((time) => chip({ type: 'radio', name: 'time', value: time, title: time.replace(':', 'h') })));
+    $('slotChoices').append(heading, row);
+  }
 }
 
 async function loadSlots() {
@@ -164,11 +256,9 @@ async function loadSlots() {
     if (requestId !== slotRequest) return; // une requête plus récente est en cours
     if (!res.ok) throw new Error(data.error);
 
-    for (const time of data.slots) {
-      slots.append(chip({ type: 'radio', name: 'time', value: time, title: time.replace(':', 'h') }));
-    }
+    renderSlots(data.slots);
     slotHint.textContent = data.slots.length
-      ? `Fin estimée : ${formatDuration(data.duration)} après l'heure choisie.`
+      ? ''
       : 'Plus aucun créneau libre ce jour-là. Essayez un autre jour ou un autre coiffeur.';
   } catch (err) {
     if (requestId === slotRequest) slotHint.textContent = err.message || 'Impossible de charger les créneaux.';
@@ -218,8 +308,10 @@ form.addEventListener('submit', async (event) => {
       `${data.name}, rendez-vous le ${date} à ${data.time.replace(':', 'h')} avec ${data.barber} ` +
       `pour : ${data.services} (${data.price} €).`;
     form.hidden = true;
+    form.reset();
+    updateSummary();
     $('confirmation').hidden = false;
-    $('reserver').scrollIntoView({ behavior: 'smooth' });
+    $('reserver').scrollIntoView();
   } catch {
     formError.textContent = 'Connexion impossible. Vérifiez votre réseau et réessayez.';
   } finally {
@@ -228,18 +320,21 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-$('newBooking').addEventListener('click', () => {
+// Revient au formulaire vide si la confirmation est affichée.
+function startNewBooking() {
+  if ($('confirmation').hidden) return;
   form.reset();
-  form.querySelector('input[name="barber"][value="any"]').checked = true;
-  form.querySelector('input[name="day"]').checked = true;
   $('confirmation').hidden = true;
   form.hidden = false;
   loadSlots();
-});
+}
+
+$('newBooking').addEventListener('click', startNewBooking);
 
 // Toute modification d'une prestation, du coiffeur ou du jour recharge les créneaux.
 form.addEventListener('change', (event) => {
   if (['service', 'barber', 'day'].includes(event.target.name)) loadSlots();
+  if (event.target.name === 'time') updateSummary();
 });
 
 // ---------- Démarrage ----------
@@ -248,11 +343,13 @@ fetch('/api/config')
   .then((res) => res.json())
   .then((data) => {
     config = data;
-    renderPrices();
+    renderOpenStatus();
+    renderWindow();
     renderTeam();
     renderForm();
     loadSlots();
   })
   .catch(() => {
+    $('sillText').textContent = 'Réservation en ligne indisponible. Appelez le 07 58 01 54 20.';
     formError.textContent = 'Le service de réservation est momentanément indisponible. Appelez le 07 58 01 54 20.';
   });
