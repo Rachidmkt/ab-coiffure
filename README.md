@@ -74,8 +74,9 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
-| `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
+| `public/index.html` | Page du site : vitrine avec les tarifs, réservation, équipe, accès |
 | `public/script.js` | Affiche les tarifs, charge les créneaux libres et envoie la réservation |
 | `public/admin.html` + `admin.js` | Espace salon : rendez-vous, et pour le super admin prestations et équipe |
 | `public/theme.js` | Bouton clair / sombre (clair par défaut, choix mémorisé) |
 | `public/style.css` | Styles des deux thèmes, responsive mobile |
+| `public/fonts/` | Police Archivo (licence libre OFL) |
