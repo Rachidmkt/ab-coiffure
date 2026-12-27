@@ -81,6 +81,11 @@ function recordFailure(ip) {
   else entry.count += 1;
 }
 
+// Oublie les adresses dont le délai est passé, pour ne pas les garder sans raison.
+setInterval(() => {
+  for (const [ip, entry] of failures) if (Date.now() - entry.first > WINDOW_MS) failures.delete(ip);
+}, WINDOW_MS).unref();
+
 function clearFailures(ip) {
   failures.delete(ip);
 }

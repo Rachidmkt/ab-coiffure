@@ -242,6 +242,27 @@ form.addEventListener('change', (event) => {
   if (['service', 'barber', 'day'].includes(event.target.name)) loadSlots();
 });
 
+// ---------- Carte Google (seulement après un clic) ----------
+
+const MAP_URL = 'https://www.google.com/maps?q=39+Avenue+Antoine+de+Saint-Exup%C3%A9ry,+69100+Villeurbanne&z=16&output=embed';
+
+function toggleMap(visible) {
+  $('map').querySelector('iframe')?.remove();
+  if (visible) {
+    const frame = document.createElement('iframe');
+    frame.title = "Plan d'accès au salon A.B Coiffure";
+    frame.referrerPolicy = 'no-referrer-when-downgrade';
+    frame.src = MAP_URL;
+    $('map').append(frame);
+  }
+  $('mapAsk').hidden = visible;
+  $('hideMap').hidden = !visible;
+  $(visible ? 'hideMap' : 'showMap').focus();
+}
+
+$('showMap').addEventListener('click', () => toggleMap(true));
+$('hideMap').addEventListener('click', () => toggleMap(false));
+
 // ---------- Démarrage ----------
 
 fetch('/api/config')

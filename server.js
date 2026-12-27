@@ -17,6 +17,10 @@ const SALON = {
   timeZone: 'Europe/Paris',
 };
 
+// Les données des clients sont effacées ce nombre de jours après le rendez-vous.
+// Si vous changez ce nombre, changez-le aussi dans les textes de index.html, admin.html et confidentialite.html.
+const KEEP_DAYS = 30;
+
 // ---------- Outils pour les dates et heures (toujours à l'heure de Paris) ----------
 
 // Date du jour ("AAAA-MM-JJ") et minutes écoulées depuis minuit, à Paris.
@@ -207,15 +211,30 @@ async function createBooking(input, { days, emailRequired, url }) {
     price: booking.price,
     name: booking.client_name,
   };
-  if (booking.email) mailer.sendConfirmation({ ...summary, email: booking.email }, url);
+  if (booking.email) {
+    await rememberMail(booking.email, booking.day);
+    mailer.sendConfirmation({ ...summary, email: booking.email }, url);
+  }
   return { status: 201, body: summary };
+}
+
+// Retient qu'un e-mail part vers cette adresse, pour effacer plus tard l'historique d'envoi chez Brevo.
+// Le rendez-vous est déjà enregistré : une erreur ici ne doit pas le faire échouer.
+async function rememberMail(email, day) {
+  if (!mailer.isConfigured()) return;
+  try {
+    await db.rememberMail(email, addDays(day, KEEP_DAYS));
+  } catch (err) {
+    console.error('Historique d\'envoi non noté :', err.message);
+  }
 }
 
 // Photo d'un membre de l'équipe.
 app.get('/api/barbers/:id/photo', async (req, res) => {
   const photo = await db.getBarberPhoto(req.params.id);
   if (!photo) return res.status(404).end();
-  res.set('Cache-Control', 'public, max-age=31536000, immutable');
+  // Une heure seulement : une photo retirée doit disparaître vite, y compris chez les visiteurs.
+  res.set('Cache-Control', 'public, max-age=3600');
   res.type('image/jpeg').send(photo);
 });
 
@@ -320,6 +339,7 @@ app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   const upcoming = deleted.day > now.day || (deleted.day === now.day && deleted.start_min > now.minutes);
   if (deleted.email && upcoming) {
     const barbers = await db.getBarbers();
+    await rememberMail(deleted.email, deleted.day);
     mailer.sendCancellation({
       day: deleted.day,
       time: toTime(deleted.start_min),
@@ -539,6 +559,63 @@ app.delete('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Données personnelles (super admin) ----------
+// Pour répondre à un client qui demande « effacez mes données ».
+
+// Lit l'e-mail et/ou le téléphone. Renvoie { error } ou { email, phones }.
+function readClient(body) {
+  const email = String(body?.email || '').trim().toLowerCase();
+  const phone = String(body?.phone || '').replace(/[\s.-]/g, '').replace(/^(\+33|0033)/, '0');
+  if (!email && !phone) return { error: 'Indiquez un e-mail ou un téléphone.' };
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Adresse e-mail invalide.' };
+  if (phone && !/^0[1-9]\d{8}$/.test(phone)) return { error: 'Numéro de téléphone invalide.' };
+  // Le même numéro a pu être enregistré sous la forme 06… ou +336…
+  return { email, phones: phone ? [phone, `+33${phone.slice(1)}`] : [] };
+}
+
+app.post('/api/admin/client-data/search', requireLogin(true), async (req, res) => {
+  const { error, email, phones } = readClient(req.body);
+  if (error) return res.status(400).json({ error });
+  const found = await db.findClientBookings(email, phones);
+  res.json(found.map((b) => ({
+    day: b.day, time: toTime(b.start_min), services: b.services,
+    name: b.client_name, phone: b.phone, email: b.email, comment: b.comment,
+  })));
+});
+
+app.post('/api/admin/client-data/erase', requireLogin(true), async (req, res) => {
+  const { error, email, phones } = readClient(req.body);
+  if (error) return res.status(400).json({ error });
+  const deleted = await db.deleteClientBookings(email, phones);
+  const emails = [...new Set([email, ...deleted.map((b) => b.email)].filter(Boolean))];
+  let mailErased = true;
+  for (const address of emails) mailErased = (await eraseMailHistory(address)) && mailErased;
+  res.json({ deleted: deleted.length, mailErased });
+});
+
+// Efface l'historique d'envoi chez Brevo. En cas d'échec, le nettoyage automatique réessaiera.
+async function eraseMailHistory(email) {
+  if (await mailer.deleteHistory(email)) {
+    await db.forgetMail(email);
+    return true;
+  }
+  await db.expireMail(email);
+  return false;
+}
+
+// Nettoyage automatique : au démarrage, puis toutes les 12 heures.
+async function cleanOldData() {
+  try {
+    const today = parisNow().day;
+    const count = await db.deleteBookingsBefore(addDays(today, -KEEP_DAYS));
+    if (count) console.log(`Nettoyage : ${count} ancien(s) rendez-vous effacé(s).`);
+    if (!mailer.isConfigured()) return;
+    for (const email of await db.getExpiredMails(today)) await eraseMailHistory(email);
+  } catch (err) {
+    console.error('Nettoyage impossible :', err.message);
+  }
+}
+
 // Gestion des erreurs inattendues (ex. base de données injoignable).
 app.use((err, req, res, next) => {
   console.error(err);
@@ -551,6 +628,8 @@ db.init()
   .then(() => {
     app.listen(PORT, () => console.log(`${SALON.name} en ligne sur http://localhost:${PORT}`));
     if (!mailer.isConfigured()) console.warn('ℹ️  BREVO_API_KEY ou MAIL_SENDER absent : aucun e-mail ne sera envoyé.');
+    cleanOldData();
+    setInterval(cleanOldData, 12 * 3600 * 1000);
   })
   .catch((err) => {
     console.error('Impossible de se connecter à la base de données :', err.message);

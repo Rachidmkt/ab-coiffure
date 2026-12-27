@@ -19,7 +19,7 @@ const DEFAULT_BARBERS = [
 ];
 
 let pool = null;
-const memory = { bookings: [], services: [], barbers: [], nextBookingId: 1, nextPosition: 1 };
+const memory = { bookings: [], services: [], barbers: [], mailHistory: new Map(), nextBookingId: 1, nextPosition: 1 };
 
 async function init() {
   if (!process.env.DATABASE_URL) {
@@ -68,6 +68,12 @@ async function init() {
     -- Photo du membre, stockée dans la base (le disque de Render gratuit est effacé à chaque redémarrage).
     ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo         BYTEA;
     ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo_version INTEGER NOT NULL DEFAULT 0;
+
+    -- Adresses à qui Brevo a envoyé un e-mail, et jusqu'à quand garder l'historique d'envoi chez Brevo.
+    CREATE TABLE IF NOT EXISTS mail_history (
+      email      TEXT PRIMARY KEY,
+      keep_until TEXT NOT NULL  -- format AAAA-MM-JJ
+    );
   `);
 
   const { rows: [{ count: serviceCount }] } = await pool.query('SELECT count(*)::int AS count FROM services');
@@ -287,9 +293,93 @@ async function deleteBooking(id, barberId = null, kind = 'booking') {
   return rows[0] || null;
 }
 
+// ---------- Données personnelles : effacement ----------
+
+// Rendez-vous d'un client, retrouvés par e-mail ou par téléphone (`phones` : les écritures possibles du numéro).
+async function findClientBookings(email, phones) {
+  if (!pool) {
+    return memory.bookings
+      .filter((b) => b.kind === 'booking' && ((email && b.email === email) || phones.includes(b.phone)))
+      .sort((a, b) => a.day.localeCompare(b.day) || a.start_min - b.start_min);
+  }
+  const { rows } = await pool.query(
+    `SELECT * FROM bookings
+     WHERE kind = 'booking' AND (($1 <> '' AND email = $1) OR phone = ANY($2::text[]))
+     ORDER BY day, start_min`,
+    [email, phones]
+  );
+  return rows;
+}
+
+// Efface les rendez-vous d'un client et renvoie les lignes effacées.
+async function deleteClientBookings(email, phones) {
+  if (!pool) {
+    const found = await findClientBookings(email, phones);
+    memory.bookings = memory.bookings.filter((b) => !found.includes(b));
+    return found;
+  }
+  const { rows } = await pool.query(
+    `DELETE FROM bookings
+     WHERE kind = 'booking' AND (($1 <> '' AND email = $1) OR phone = ANY($2::text[])) RETURNING *`,
+    [email, phones]
+  );
+  return rows;
+}
+
+// Efface tout ce qui date d'avant `day` : rendez-vous et créneaux bloqués (leur motif peut être personnel).
+async function deleteBookingsBefore(day) {
+  if (!pool) {
+    const before = memory.bookings.length;
+    memory.bookings = memory.bookings.filter((b) => b.day >= day);
+    return before - memory.bookings.length;
+  }
+  const { rowCount } = await pool.query('DELETE FROM bookings WHERE day < $1', [day]);
+  return rowCount;
+}
+
+// Note qu'un e-mail part vers cette adresse. On garde toujours la date la plus lointaine.
+async function rememberMail(email, keepUntil) {
+  if (!pool) {
+    const known = memory.mailHistory.get(email) || '';
+    memory.mailHistory.set(email, known > keepUntil ? known : keepUntil);
+    return;
+  }
+  await pool.query(
+    `INSERT INTO mail_history (email, keep_until) VALUES ($1, $2)
+     ON CONFLICT (email) DO UPDATE SET keep_until = GREATEST(mail_history.keep_until, EXCLUDED.keep_until)`,
+    [email, keepUntil]
+  );
+}
+
+// Marque une adresse comme « à effacer dès que possible » (le nettoyage automatique réessaiera).
+async function expireMail(email) {
+  if (!pool) {
+    memory.mailHistory.set(email, '');
+    return;
+  }
+  await pool.query(
+    `INSERT INTO mail_history (email, keep_until) VALUES ($1, '')
+     ON CONFLICT (email) DO UPDATE SET keep_until = ''`,
+    [email]
+  );
+}
+
+async function getExpiredMails(day) {
+  if (!pool) return [...memory.mailHistory].filter(([, until]) => until < day).map(([email]) => email);
+  const { rows } = await pool.query('SELECT email FROM mail_history WHERE keep_until < $1', [day]);
+  return rows.map((r) => r.email);
+}
+
+async function forgetMail(email) {
+  if (!pool) return void memory.mailHistory.delete(email);
+  await pool.query('DELETE FROM mail_history WHERE email = $1', [email]);
+}
+
 module.exports = {
   init,
   getServices, addService, updateService, deleteService,
   getBarbers, addBarber, updateBarber, deleteBarber, getBarberPhoto, setBarberPhoto,
   getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking,
+  findClientBookings, deleteClientBookings, deleteBookingsBefore,
+  rememberMail, expireMail, getExpiredMails, forgetMail,
 };

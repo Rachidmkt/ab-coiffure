@@ -44,8 +44,19 @@ function layout(title, paragraphs, siteUrl) {
       ${SALON_NAME} · ${SALON_ADDRESS}<br>
       ${SALON_PHONE} · <a href="${siteUrl}" style="color:#8c6a36">${siteUrl.replace(/^https?:\/\//, '')}</a>
     </p>
+    <p style="margin:12px 0 0;font-size:12px;color:#6b665e">
+      Vous recevez cet e-mail car un rendez-vous a été pris avec votre adresse. Elle ne sert pas à envoyer de la publicité.
+      <a href="${siteUrl}/confidentialite" style="color:#8c6a36">Vos données et comment les faire effacer</a>
+    </p>
   </div>
 </body></html>`;
+}
+
+// Même pied de page que layout(), pour la version texte.
+function textFooter(siteUrl) {
+  return `\n\n--\n${SALON_NAME}, ${SALON_ADDRESS}, ${SALON_PHONE}\n`
+    + 'Vous recevez cet e-mail car un rendez-vous a été pris avec votre adresse. Elle ne sert pas à envoyer de la publicité.\n'
+    + `Vos données et comment les faire effacer : ${siteUrl}/confidentialite`;
 }
 
 async function send({ to, name, subject, html, text }) {
@@ -59,7 +70,9 @@ async function send({ to, name, subject, html, text }) {
     },
     body: JSON.stringify({
       sender: { name: SALON_NAME, email: process.env.MAIL_SENDER },
-      to: [{ email: to, name }],
+      // Pas de suivi individuel des ouvertures et des clics. Brevo n'en tient compte que si
+      // le « consentement au suivi par contact » est activé dans le compte (voir README).
+      to: [{ email: to, name, contactPixelTrackingConsent: false }],
       subject,
       htmlContent: html,
       textContent: text,
@@ -87,7 +100,7 @@ function sendConfirmation(booking, siteUrl) {
       `Un empêchement ? Merci de prévenir le salon au <a href="tel:+33758015420" style="color:#8c6a36">${SALON_PHONE}</a>.`,
     ], siteUrl),
     text: `Bonjour ${booking.name},\n\nVotre rendez-vous chez ${SALON_NAME} est confirmé : ${when} avec ${booking.barber}.\n`
-      + `Prestations : ${booking.services} (${booking.price} €).\n\nUn empêchement ? Appelez le ${SALON_PHONE}.\n\n${SALON_ADDRESS}`,
+      + `Prestations : ${booking.services} (${booking.price} €).\n\nUn empêchement ? Appelez le ${SALON_PHONE}.${textFooter(siteUrl)}`,
   });
 }
 
@@ -103,8 +116,25 @@ function sendCancellation(booking, siteUrl) {
       `Vous pouvez reprendre rendez-vous sur <a href="${siteUrl}/#reserver" style="color:#8c6a36">notre site</a> ou en appelant le ${SALON_PHONE}. Merci de votre compréhension.`,
     ], siteUrl),
     text: `Bonjour ${booking.name},\n\nVotre rendez-vous du ${when} avec ${booking.barber} a été annulé par le salon.\n`
-      + `Pour reprendre rendez-vous : ${siteUrl}/#reserver ou ${SALON_PHONE}.`,
+      + `Pour reprendre rendez-vous : ${siteUrl}/#reserver ou ${SALON_PHONE}.${textFooter(siteUrl)}`,
   });
 }
 
-module.exports = { isConfigured, sendConfirmation, sendCancellation };
+// Efface chez Brevo l'historique des e-mails envoyés à une adresse. Renvoie true si c'est fait.
+async function deleteHistory(email) {
+  if (!isConfigured()) return false;
+  try {
+    const res = await fetch(`https://api.brevo.com/v3/smtp/log/${encodeURIComponent(email)}`, {
+      method: 'DELETE',
+      headers: { 'api-key': process.env.BREVO_API_KEY, Accept: 'application/json' },
+    });
+    // 404 : Brevo n'a rien pour cette adresse, il n'y a donc rien à effacer.
+    if (res.ok || res.status === 404) return true;
+    console.error(`Historique Brevo non effacé (${res.status}).`);
+  } catch (err) {
+    console.error('Historique Brevo non effacé :', err.message);
+  }
+  return false;
+}
+
+module.exports = { isConfigured, sendConfirmation, sendCancellation, deleteHistory };
