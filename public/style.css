@@ -212,6 +212,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
 .days { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.4rem; scrollbar-width: thin; }
 
 /* Les cases et boutons radio sont cachés : on stylise l'étiquette à la place */
+.chip { position: relative; } /* sinon les cases cachées élargissent la page sur téléphone */
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .chip span {
   display: flex;

@@ -64,7 +64,7 @@ Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-ma
 
 ## Données personnelles et mentions légales
 
-- **Pages** : `public/mentions-legales.html` et `public/confidentialite.html`. Les passages surlignés `[À COMPLÉTER]` sont à remplir par le salon.
+- **Pages** : `public/mentions-legales.html` et `public/confidentialite.html`. Les passages surlignés `[xxxx]` sont à remplir par le salon.
 - **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
 - **Demande d'effacement** : le super admin ouvre l'onglet **Données clients**, cherche par e-mail ou téléphone, puis clique sur **Tout effacer**.
 - **Carte Google** : elle ne se charge qu'après un clic sur « Afficher la carte ».
