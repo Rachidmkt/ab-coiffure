@@ -120,7 +120,8 @@
               <input type="email" id="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.fr" required>
             </label>
             <label class="field-wide"><span>Commentaire <span class="optional">(facultatif)</span></span>
-              <textarea id="comment" rows="3" maxlength="500" placeholder="Une précision pour le coiffeur ?"></textarea>
+              <textarea id="comment" rows="3" maxlength="500" placeholder="Une précision pour le coiffeur ?" aria-describedby="commentHint"></textarea>
+              <span class="optional" id="commentHint">N'écrivez pas d'information de santé ici. Parlez-en plutôt au salon.</span>
             </label>
           </div>
         </fieldset>
@@ -130,6 +131,7 @@
           <button type="submit" class="btn" id="submitBtn">Confirmer la réservation</button>
         </div>
         <p class="form-error" id="formError" role="alert"></p>
+        <p class="privacy-note">Votre nom, votre téléphone et votre e-mail sont nécessaires pour réserver. Ils servent uniquement à gérer votre rendez-vous. L'équipe du salon les reçoit, et ils sont effacés 30 jours après le rendez-vous. Pour les faire effacer plus tôt, appelez le <a href="tel:+33758015420">07 58 01 54 20</a>. Pour un enfant, c'est un parent qui réserve, avec ses propres coordonnées. <a href="/confidentialite">Tout savoir sur vos données</a></p>
       </form>
 
       <div class="confirmation" id="confirmation" hidden>
@@ -150,9 +152,14 @@
           <p>Ouvert 7j/7 de 9h00 à 20h00<br><a href="tel:+33758015420">07 58 01 54 20</a></p>
           <a class="btn" href="https://www.google.com/maps/search/?api=1&amp;query=AB+COIFFURE+39+Av.+Antoine+de+Saint-Exup%C3%A9ry+69100+Villeurbanne" target="_blank" rel="noopener">Itinéraire Google Maps</a>
         </div>
-        <iframe class="map" title="Plan d'accès au salon A.B Coiffure" loading="lazy"
-          referrerpolicy="no-referrer-when-downgrade"
-          src="https://www.google.com/maps?q=39+Avenue+Antoine+de+Saint-Exup%C3%A9ry,+69100+Villeurbanne&amp;z=16&amp;output=embed"></iframe>
+        <!-- La carte Google ne se charge qu'après un clic : avant, rien n'est envoyé à Google. -->
+        <div class="map" id="map">
+          <div class="map-ask" id="mapAsk">
+            <p>La carte est fournie par Google. En l'affichant, vous acceptez que Google reçoive l'adresse internet (IP) de votre appareil et puisse déposer des cookies. <a href="https://policies.google.com/privacy?hl=fr" target="_blank" rel="noopener">Règles de Google</a></p>
+            <button type="button" class="btn btn-ghost" id="showMap">Afficher la carte</button>
+          </div>
+        </div>
+        <button type="button" class="link-btn map-hide" id="hideMap" hidden>Masquer la carte et ne plus contacter Google</button>
       </div>
     </section>
   </main>
@@ -160,7 +167,7 @@
   <footer class="footer">
     <div class="container footer-inner">
       <p><strong>A.B Coiffure</strong> · 39 av. Antoine de Saint-Exupéry, 69100 Villeurbanne · Ouvert 7j/7 de 9h00 à 20h00</p>
-      <p><a href="tel:+33758015420">07 58 01 54 20</a> · <a href="/admin">Espace salon</a></p>
+      <p><a href="tel:+33758015420">07 58 01 54 20</a> · <a href="/admin">Espace salon</a> · <a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></p>
     </div>
   </footer>
 

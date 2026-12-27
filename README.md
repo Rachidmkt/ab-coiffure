@@ -62,6 +62,14 @@ Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon
 
 Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-mail. Une erreur d'envoi ne bloque jamais une réservation (elle est seulement notée dans les logs Render).
 
+## Données personnelles et mentions légales
+
+- **Pages** : `public/mentions-legales.html` et `public/confidentialite.html`. Les passages surlignés `[xxxx]` sont à remplir par le salon.
+- **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
+- **Demande d'effacement** : le super admin ouvre l'onglet **Données clients**, cherche par e-mail ou téléphone, puis clique sur **Tout effacer**.
+- **Carte Google** : elle ne se charge qu'après un clic sur « Afficher la carte ».
+- **Suivi des e-mails** : dans Brevo, **Paramètres > Contacts > Consentement au suivi par pixel** (*Per-contact pixel tracking consent*), activez l'option et répondez « Non » au suivi des contacts dont le consentement est inconnu. Sans ce réglage, Brevo ignore la demande de non-suivi envoyée par le site.
+
 ## Modifier les horaires
 
 En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60).
@@ -77,5 +85,6 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
 | `public/script.js` | Affiche les tarifs, charge les créneaux libres et envoie la réservation |
 | `public/admin.html` + `admin.js` | Espace salon : rendez-vous, et pour le super admin prestations et équipe |
+| `public/mentions-legales.html`, `public/confidentialite.html` | Pages légales |
 | `public/theme.js` | Bouton clair / sombre (clair par défaut, choix mémorisé) |
 | `public/style.css` | Styles des deux thèmes, responsive mobile |

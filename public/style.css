@@ -212,6 +212,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
 .days { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.4rem; scrollbar-width: thin; }
 
 /* Les cases et boutons radio sont cachés : on stylise l'étiquette à la place */
+.chip { position: relative; } /* sinon les cases cachées élargissent la page sur téléphone */
 .chip input { position: absolute; opacity: 0; pointer-events: none; }
 .chip span {
   display: flex;
@@ -285,8 +286,12 @@ textarea { resize: vertical; min-height: 80px; }
   border-radius: var(--radius);
 }
 .address { font-size: 1.1rem; margin-top: 0; }
-.map { width: 100%; min-height: 320px; border: 1px solid var(--border); border-radius: var(--radius); }
-[data-theme="dark"] .map { filter: invert(0.9) hue-rotate(180deg); }
+.map { display: grid; min-height: 320px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.map iframe { width: 100%; height: 100%; min-height: 320px; border: 0; }
+[data-theme="dark"] .map iframe { filter: invert(0.9) hue-rotate(180deg); }
+.map-ask { place-self: center; max-width: 26rem; padding: 1.5rem; text-align: center; }
+.map-ask p { margin: 0 0 1rem; color: var(--muted); font-size: 0.95rem; }
+.map-hide { grid-column: -2 / -1; justify-self: start; }
 
 /* ---------- Pied de page ---------- */
 .footer { border-top: 1px solid var(--border); padding: 2rem 0; margin-top: 2rem; color: var(--muted); }
@@ -474,3 +479,14 @@ input[type="date"], select {
 .check { display: flex !important; align-items: center; gap: 0.5rem; font-size: 0.95rem !important; color: var(--text) !important; }
 .check input { width: 18px; height: 18px; accent-color: var(--accent); }
 select:disabled { opacity: 0.5; }
+
+/* Information sur les données, sous le bouton de réservation */
+.privacy-note { margin: 0; color: var(--muted); font-size: 0.88rem; }
+
+/* Mentions légales et confidentialité */
+.legal { max-width: 46rem; padding: 3rem 0; }
+.legal h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+.legal h2 { margin-top: 2.4rem; font-size: 1.35rem; }
+.legal li { margin-bottom: 0.5rem; }
+.legal mark { padding: 0.05rem 0.35rem; border-radius: 4px; background: #ffe08a; color: #1c1b19; }
+#dataResult .btn { margin-top: 1rem; }

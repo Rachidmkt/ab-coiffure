@@ -119,6 +119,8 @@ function showTab(name) {
   $('bookingsPanel').hidden = name !== 'bookings';
   $('servicesPanel').hidden = name !== 'services';
   $('teamPanel').hidden = name !== 'team';
+  $('dataPanel').hidden = name !== 'data';
+  resetClientData();
   if (name === 'bookings') loadBookings();
   if (name === 'services') loadServices();
   if (name === 'team') loadTeam();
@@ -642,6 +644,57 @@ $('addBarberForm').addEventListener('submit', async (event) => {
     $('teamError').textContent = err.message;
   }
 });
+
+// ---------- Données clients : demandes d'effacement (super admin) ----------
+
+function resetClientData() {
+  $('dataForm').reset();
+  $('dataError').textContent = '';
+  $('dataResult').replaceChildren();
+}
+
+$('dataForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('dataError').textContent = '';
+  $('dataResult').replaceChildren();
+  // La recherche affichée et l'effacement portent toujours sur les mêmes coordonnées.
+  const client = { email: $('dataEmail').value, phone: $('dataPhone').value };
+  try {
+    const found = await api('/api/admin/client-data/search', { method: 'POST', body: client });
+    const ul = el('ul', 'admin-list');
+    for (const b of found) {
+      const li = el('li', 'admin-item');
+      const info = el('div', 'admin-info');
+      info.append(el('strong', '', b.name), el('small', '', b.services), el('small', '', [b.phone, b.email].filter(Boolean).join(' · ')));
+      if (b.comment) info.append(el('p', 'admin-comment', `« ${b.comment} »`));
+      li.append(el('div', 'admin-time', `${b.day.split('-').reverse().join('/')} ${b.time}`), info);
+      ul.append(li);
+    }
+    const message = found.length
+      ? `${found.length} rendez-vous trouvé(s). Vérifiez qu'ils sont tous à cette personne.`
+      : 'Aucun rendez-vous trouvé. Vous pouvez quand même effacer les e-mails déjà envoyés à cette adresse.';
+    $('dataResult').append(el('p', '', message), ul);
+    if (found.length || client.email.trim()) {
+      $('dataResult').append(button('Tout effacer', 'btn btn-danger', () => eraseClient(client, found.length)));
+    }
+  } catch (err) {
+    $('dataError').textContent = err.message;
+  }
+});
+
+async function eraseClient(client, count) {
+  if (!confirm(`Effacer définitivement ${count} rendez-vous et l'historique des e-mails ? `
+    + 'Les rendez-vous à venir seront supprimés aussi, sans e-mail au client.')) return;
+  try {
+    const { deleted, mailErased } = await api('/api/admin/client-data/erase', { method: 'POST', body: client });
+    $('dataForm').reset();
+    $('dataResult').replaceChildren(el('p', '', `${deleted} rendez-vous effacé(s). ${mailErased
+      ? 'Il ne reste rien dans le site ni dans l\'historique des e-mails. Confirmez-le au client.'
+      : 'L\'historique des e-mails chez Brevo n\'a pas pu être effacé. Le site réessaiera tout seul. Vérifiez dans Brevo avant de confirmer au client.'}`));
+  } catch (err) {
+    $('dataError').textContent = err.message;
+  }
+}
 
 // ---------- Démarrage ----------
 

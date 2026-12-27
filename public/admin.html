@@ -45,6 +45,7 @@
         <button type="button" class="tab active" data-tab="bookings">Rendez-vous</button>
         <button type="button" class="tab" data-tab="services">Prestations</button>
         <button type="button" class="tab" data-tab="team">Équipe</button>
+        <button type="button" class="tab" data-tab="data">Données clients</button>
       </nav>
 
       <section id="bookingsPanel" class="panel">
@@ -90,6 +91,7 @@
           <label class="nb-comment"><span>Commentaire <span class="optional">(facultatif)</span></span>
             <textarea id="nbComment" rows="2" maxlength="500"></textarea>
           </label>
+          <p class="hint">Dites au client que ses coordonnées servent au rendez-vous, qu'elles sont effacées 30 jours après, et que les détails sont sur la page <a href="/confidentialite" target="_blank">Confidentialité</a>.</p>
           <div class="nb-actions">
             <p id="nbSummary"></p>
             <button type="button" class="btn btn-ghost" id="nbCancel">Fermer</button>
@@ -156,8 +158,31 @@
         </form>
         <p class="form-error" id="teamError" role="alert"></p>
       </section>
+
+      <!-- Répondre à une demande « effacez mes données » -->
+      <section id="dataPanel" class="panel" hidden>
+        <h2>Données clients</h2>
+        <p class="section-sub">Un client demande l'effacement de ses données ? Cherchez-le ici, puis effacez tout. Vérifiez d'abord que la demande vient bien de lui, par exemple en le rappelant à ce numéro. Vous avez un mois maximum pour répondre.</p>
+        <form class="new-booking" id="dataForm" novalidate>
+          <div class="nb-grid">
+            <label>E-mail<input type="email" id="dataEmail" maxlength="254"></label>
+            <label>Téléphone<input type="tel" id="dataPhone"></label>
+          </div>
+          <p class="hint">Remplissez les deux si vous les avez : la recherche trouve les rendez-vous qui ont l'un ou l'autre.</p>
+          <div class="nb-actions"><button type="submit" class="btn">Chercher</button></div>
+          <p class="form-error" id="dataError" role="alert"></p>
+        </form>
+        <div id="dataResult" aria-live="polite"></div>
+      </section>
     </div>
   </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <p><strong>A.B Coiffure</strong> · <a href="/">Retour au site</a></p>
+      <p><a href="/mentions-legales">Mentions légales</a> · <a href="/confidentialite">Confidentialité</a></p>
+    </div>
+  </footer>
 
   <script src="theme.js"></script>
   <script src="admin.js"></script>
