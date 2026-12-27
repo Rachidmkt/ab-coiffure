@@ -238,15 +238,30 @@ app.get('/api/barbers/:id/photo', async (req, res) => {
   res.type('image/jpeg').send(photo);
 });
 
-// Créneaux libres : /api/slots?day=2026-12-20&services=adulte,barbe&barber=any
-app.get('/api/slots', async (req, res) => {
-  const result = await findSlots({
-    day: req.query.day,
-    serviceIds: String(req.query.services || '').split(','),
-    barber: req.query.barber,
-    days: bookableDays(),
+// Planning de tous les jours réservables : /api/availability?services=adulte,barbe&barber=any
+// `times` = toutes les heures de début du salon, `days[].free` = celles encore libres ce jour-là.
+app.get('/api/availability', async (req, res) => {
+  const days = bookableDays();
+  const { barber } = req.query;
+  const [allServices, barbers, bookings] = await Promise.all([
+    db.getServices(), db.getBarbers(), db.getBookingsFrom(days[0]),
+  ]);
+  const services = pickServices(allServices, String(req.query.services || '').split(','));
+  if (!services) return res.status(400).json({ error: 'Choisissez au moins une prestation.' });
+  if (!isValidBarber(barbers, barber)) return res.status(400).json({ error: 'Coiffeur invalide.' });
+
+  const times = [];
+  for (let start = SALON.openingMinutes; start + services.duration <= SALON.closingMinutes; start += SALON.slotStep) {
+    times.push(toTime(start));
+  }
+  res.json({
+    duration: services.duration,
+    times,
+    days: days.map((day) => ({
+      day,
+      free: availableStarts(day, barbers, bookings.filter((b) => b.day === day), services.duration, barber).map(toTime),
+    })),
   });
-  res.status(result.error ? 400 : 200).json(result);
 });
 
 // Réservation par un client sur le site.

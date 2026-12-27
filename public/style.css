@@ -208,8 +208,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
   font-size: 0.85rem;
 }
 
-.choices, .days, .slots { display: flex; flex-wrap: wrap; gap: 0.6rem; }
-.days { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 0.4rem; scrollbar-width: thin; }
+.choices { display: flex; flex-wrap: wrap; gap: 0.6rem; }
 
 /* Les cases et boutons radio sont cachés : on stylise l'étiquette à la place */
 .chip { position: relative; } /* sinon les cases cachées élargissent la page sur téléphone */
@@ -233,8 +232,40 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
 .chip input:checked + span small { color: var(--text); }
 .chip input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .chip input:disabled + span { opacity: 0.4; cursor: not-allowed; }
-.days .chip span { min-width: 72px; }
-.slots .chip span { min-width: 78px; font-variant-numeric: tabular-nums; }
+
+/* Planning : une colonne par jour, les heures empilées. La grille défile, les jours restent visibles en haut. */
+.planning { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.planning-nav { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); }
+.planning-nav strong { white-space: nowrap; font-size: clamp(0.85rem, 4vw, 1rem); }
+.planning-arrow { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: var(--accent-strong); cursor: pointer; }
+.planning-arrow:hover:not(:disabled) { background: var(--surface-2); }
+.planning-arrow:disabled { opacity: 0.25; cursor: default; }
+.planning-arrow svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.planning-grid { position: relative; display: grid; gap: 0 0.5rem; max-height: 27rem; overflow-y: auto; padding: 0 0.6rem 0.6rem; scrollbar-width: thin; }
+.planning-grid[aria-busy="true"] { opacity: 0.5; pointer-events: none; }
+.planning-day { display: grid; gap: 0.4rem; align-content: start; min-width: 0; }
+.planning-head { position: sticky; top: 0; z-index: 1; padding: 0.6rem 0; background: var(--surface); text-align: center; line-height: 1.3; }
+.planning-head strong, .planning-head small { display: block; white-space: nowrap; }
+.planning-head small { color: var(--muted); font-size: 0.85rem; }
+.slot { position: relative; }
+.slot input { position: absolute; opacity: 0; pointer-events: none; }
+.slot span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s;
+}
+.slot span:hover { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); }
+.slot input:checked + span { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+.slot input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.slot input:disabled + span { background: transparent; border-color: var(--border); color: var(--muted); font-weight: 400; opacity: 0.45; cursor: not-allowed; }
 
 .hint { color: var(--muted); font-size: 0.92rem; margin: 0.6rem 0 0; }
 

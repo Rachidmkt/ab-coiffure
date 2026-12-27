@@ -9,6 +9,11 @@ const submitBtn = $('submitBtn');
 
 let config = null;
 let slotRequest = 0; // évite d'afficher une ancienne réponse si l'utilisateur clique vite
+let planning = null; // dernière réponse de /api/availability
+let firstDay = 0; // position du premier jour affiché dans le planning
+let chosenSlot = null; // { day, time } : gardé même quand on change de jours affichés
+
+const smallScreen = window.matchMedia('(max-width: 600px)');
 
 // ---------- Petits utilitaires ----------
 
@@ -115,14 +120,6 @@ function renderForm() {
   for (const b of config.barbers) {
     $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: b.id, title: b.name }));
   }
-
-  config.days.forEach((day, i) => {
-    const subtitle = i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : formatDay(day, { weekday: 'short' });
-    $('dayChoices').append(chip({
-      type: 'radio', name: 'day', value: day,
-      title: formatDay(day, { day: 'numeric', month: 'short' }), subtitle, checked: i === 0,
-    }));
-  });
 }
 
 // ---------- Créneaux et récapitulatif ----------
@@ -136,44 +133,124 @@ function updateSummary() {
   const chosen = config.services.filter((s) => ids.includes(s.id));
   const price = chosen.reduce((sum, s) => sum + s.price, 0);
   const duration = chosen.reduce((sum, s) => sum + s.duration, 0);
-  $('summaryText').textContent = `${chosen.map((s) => s.name).join(' + ')} · ${formatDuration(duration)} · ${price} €`;
+  const when = chosenSlot
+    ? ` · ${formatDay(chosenSlot.day, { weekday: 'long', day: 'numeric', month: 'long' })} à ${chosenSlot.time.replace(':', 'h')}`
+    : '';
+  $('summaryText').textContent = `${chosen.map((s) => s.name).join(' + ')} · ${formatDuration(duration)} · ${price} €${when}`;
+}
+
+function daysPerPage() {
+  return smallScreen.matches ? 3 : 7;
+}
+
+// Une heure du planning. Indisponible : grisée (estompée) et impossible à choisir.
+function slotChoice(day, time, isFree) {
+  const label = document.createElement('label');
+  label.className = 'slot';
+  const input = document.createElement('input');
+  input.type = 'radio';
+  input.name = 'slot';
+  input.value = `${day} ${time}`;
+  input.disabled = !isFree;
+  input.checked = chosenSlot?.day === day && chosenSlot.time === time;
+  const hour = time.replace(':', 'h');
+  const dayName = formatDay(day, { weekday: 'long', day: 'numeric', month: 'long' });
+  input.setAttribute('aria-label', `${dayName} à ${hour}${isFree ? '' : ', indisponible'}`);
+  const span = document.createElement('span');
+  span.textContent = hour;
+  label.append(input, span);
+  return label;
+}
+
+function renderPlanning() {
+  if (!planning) return;
+  const count = daysPerPage();
+  firstDay = Math.floor(firstDay / count) * count;
+  const visible = planning.days.slice(firstDay, firstDay + count);
+
+  const grid = $('planningGrid');
+  grid.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+  grid.replaceChildren(...visible.map(({ day, free }) => {
+    const column = document.createElement('div');
+    column.className = 'planning-day';
+    const head = document.createElement('div');
+    head.className = 'planning-head';
+    const name = document.createElement('strong');
+    const position = config.days.indexOf(day);
+    name.textContent = position === 0 ? 'Auj.' : formatDay(day, { weekday: 'short' });
+    const date = document.createElement('small');
+    date.textContent = formatDay(day, { day: 'numeric', month: 'short' });
+    head.append(name, date);
+    column.append(head, ...planning.times.map((time) => slotChoice(day, time, free.includes(time))));
+    return column;
+  }));
+
+  const short = { day: 'numeric', month: 'short' };
+  $('planningRange').textContent = `${formatDay(visible[0].day, short)} – ${formatDay(visible.at(-1).day, short)}`;
+  $('prevDays').disabled = firstDay === 0;
+  $('nextDays').disabled = firstDay + count >= planning.days.length;
+}
+
+function movePlanning(direction) {
+  firstDay += direction * daysPerPage();
+  renderPlanning();
 }
 
 async function loadSlots() {
+  const requestId = ++slotRequest;
   const services = selectedServices();
-  const slots = $('slotChoices');
-  slots.replaceChildren();
-  updateSummary();
+  const grid = $('planningGrid');
 
   if (services.length === 0) {
+    planning = null;
+    chosenSlot = null;
+    $('planning').hidden = true;
     slotHint.textContent = "Choisissez d'abord une prestation.";
+    updateSummary();
     return;
   }
 
+  updateSummary();
   slotHint.textContent = 'Recherche des créneaux libres…';
-  const requestId = ++slotRequest;
-  const params = new URLSearchParams({
-    day: selectedValue('day'),
-    barber: selectedValue('barber'),
-    services: services.join(','),
-  });
+  grid.setAttribute('aria-busy', 'true');
+  const params = new URLSearchParams({ barber: selectedValue('barber'), services: services.join(',') });
 
   try {
-    const res = await fetch(`/api/slots?${params}`);
+    const res = await fetch(`/api/availability?${params}`);
     const data = await res.json();
     if (requestId !== slotRequest) return; // une requête plus récente est en cours
     if (!res.ok) throw new Error(data.error);
 
-    for (const time of data.slots) {
-      slots.append(chip({ type: 'radio', name: 'time', value: time, title: time.replace(':', 'h') }));
+    planning = data;
+    const stillFree = !chosenSlot
+      || data.days.some((d) => d.day === chosenSlot.day && d.free.includes(chosenSlot.time));
+    if (!stillFree) chosenSlot = null;
+    renderPlanning();
+    updateSummary();
+    $('planning').hidden = false;
+    grid.removeAttribute('aria-busy');
+    if (!stillFree) {
+      slotHint.textContent = "L'heure choisie n'est plus disponible. Choisissez-en une autre.";
+    } else if (data.days.every((d) => d.free.length === 0)) {
+      slotHint.textContent = 'Plus aucun créneau libre. Essayez un autre coiffeur ou appelez le salon.';
+    } else {
+      slotHint.textContent = `Fin estimée : ${formatDuration(data.duration)} après l'heure choisie.`;
     }
-    slotHint.textContent = data.slots.length
-      ? `Fin estimée : ${formatDuration(data.duration)} après l'heure choisie.`
-      : 'Plus aucun créneau libre ce jour-là. Essayez un autre jour ou un autre coiffeur.';
   } catch (err) {
-    if (requestId === slotRequest) slotHint.textContent = err.message || 'Impossible de charger les créneaux.';
+    if (requestId !== slotRequest) return;
+    // On retire l'ancien planning : il ne correspond plus à la demande.
+    planning = null;
+    chosenSlot = null;
+    $('planning').hidden = true;
+    grid.removeAttribute('aria-busy');
+    updateSummary();
+    slotHint.textContent = err.message || 'Impossible de charger les créneaux.';
   }
 }
+
+$('prevDays').addEventListener('click', () => movePlanning(-1));
+$('nextDays').addEventListener('click', () => movePlanning(1));
+smallScreen.addEventListener('change', renderPlanning);
 
 // ---------- Envoi de la réservation ----------
 
@@ -184,8 +261,8 @@ form.addEventListener('submit', async (event) => {
   const booking = {
     services: selectedServices(),
     barber: selectedValue('barber'),
-    day: selectedValue('day'),
-    time: selectedValue('time'),
+    day: chosenSlot?.day,
+    time: chosenSlot?.time,
     name: $('name').value.trim(),
     phone: $('phone').value.trim(),
     email: $('email').value.trim(),
@@ -193,7 +270,7 @@ form.addEventListener('submit', async (event) => {
   };
 
   if (booking.services.length === 0) return (formError.textContent = 'Choisissez au moins une prestation.');
-  if (!booking.time) return (formError.textContent = 'Choisissez une heure.');
+  if (!booking.time) return (formError.textContent = 'Choisissez une date et une heure.');
   if (booking.name.length < 2) return (formError.textContent = 'Indiquez votre nom.');
   if (!booking.phone) return (formError.textContent = 'Indiquez votre numéro de téléphone.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email)) return (formError.textContent = 'Indiquez une adresse e-mail valide.');
@@ -231,15 +308,21 @@ form.addEventListener('submit', async (event) => {
 $('newBooking').addEventListener('click', () => {
   form.reset();
   form.querySelector('input[name="barber"][value="any"]').checked = true;
-  form.querySelector('input[name="day"]').checked = true;
+  chosenSlot = null;
+  firstDay = 0;
   $('confirmation').hidden = true;
   form.hidden = false;
   loadSlots();
 });
 
-// Toute modification d'une prestation, du coiffeur ou du jour recharge les créneaux.
+// Toute modification d'une prestation ou du coiffeur recharge le planning.
 form.addEventListener('change', (event) => {
-  if (['service', 'barber', 'day'].includes(event.target.name)) loadSlots();
+  if (['service', 'barber'].includes(event.target.name)) loadSlots();
+  if (event.target.name === 'slot') {
+    const [day, time] = event.target.value.split(' ');
+    chosenSlot = { day, time };
+    updateSummary();
+  }
 });
 
 // ---------- Carte Google (seulement après un clic) ----------

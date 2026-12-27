@@ -83,7 +83,7 @@
     <!-- Réservation -->
     <section id="reserver" class="section container">
       <h2>Réserver un rendez-vous</h2>
-      <p class="section-sub">Seuls les créneaux encore libres sont affichés.</p>
+      <p class="section-sub">Les heures grisées ne sont pas disponibles.</p>
 
       <form id="bookingForm" class="booking" novalidate>
         <fieldset class="step">
@@ -97,18 +97,24 @@
         </fieldset>
 
         <fieldset class="step">
-          <legend><span class="step-num">3</span> Jour</legend>
-          <div class="days" id="dayChoices"></div>
+          <legend><span class="step-num">3</span> Date et heure</legend>
+          <div class="planning" id="planning" hidden>
+            <div class="planning-nav">
+              <button type="button" class="planning-arrow" id="prevDays" aria-label="Jours précédents">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+              </button>
+              <strong id="planningRange" aria-live="polite"></strong>
+              <button type="button" class="planning-arrow" id="nextDays" aria-label="Jours suivants">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+              </button>
+            </div>
+            <div class="planning-grid" id="planningGrid"></div>
+          </div>
+          <p class="hint" id="slotHint" aria-live="polite">Choisissez d'abord une prestation.</p>
         </fieldset>
 
         <fieldset class="step">
-          <legend><span class="step-num">4</span> Heure</legend>
-          <div class="slots" id="slotChoices"></div>
-          <p class="hint" id="slotHint">Choisissez d'abord une prestation.</p>
-        </fieldset>
-
-        <fieldset class="step">
-          <legend><span class="step-num">5</span> Vos coordonnées</legend>
+          <legend><span class="step-num">4</span> Vos coordonnées</legend>
           <div class="fields">
             <label>Nom
               <input type="text" id="name" autocomplete="name" maxlength="60" required>
