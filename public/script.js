@@ -244,7 +244,8 @@ form.addEventListener('change', (event) => {
 
 // ---------- Carte Google (seulement après un clic) ----------
 
-const MAP_URL = 'https://www.google.com/maps?q=39+Avenue+Antoine+de+Saint-Exup%C3%A9ry,+69100+Villeurbanne&z=16&output=embed';
+// Fiche Google du salon (et non la simple adresse) : la carte affiche son nom, sa note et ses avis.
+const MAP_URL = 'https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d2784!2d4.8794725!3d45.7587538!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x47f4c15e2b08460f%3A0x511af7ba5764356!2sAB%20COIFFURE!5e0!3m2!1sfr!2sfr';
 
 function toggleMap(visible) {
   $('map').querySelector('iframe')?.remove();
