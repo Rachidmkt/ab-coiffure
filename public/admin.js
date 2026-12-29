@@ -523,6 +523,7 @@ async function loadTeam() {
       title.append(photoBlock(b), el('strong', '', b.name));
       if (!b.hasPassword) title.append(el('span', 'badge badge-warn', 'pas de mot de passe'));
       const description = input('text', b.description, { maxLength: 80 });
+      const email = input('email', b.email, { maxLength: 254, autocomplete: 'off', placeholder: 'prenom@gmail.com' });
       const password = input('password', '', {
         placeholder: b.hasPassword ? 'Laisser vide pour ne pas changer' : 'À définir pour activer le compte',
         autocomplete: 'new-password',
@@ -530,15 +531,61 @@ async function loadTeam() {
       });
       const actions = el('div', 'row-actions');
       actions.append(
-        button('Enregistrer', 'btn btn-small', () => saveBarber(b, description.value, password.value)),
+        button('Enregistrer', 'btn btn-small', () => saveBarber(b, {
+          description: description.value,
+          email: email.value,
+          ...(password.value ? { password: password.value } : {}),
+        })),
         button('Supprimer', 'btn btn-danger', () => deleteBarber(b)),
       );
-      row.append(title, labeled('Description', description), labeled('Nouveau mot de passe', password), actions);
+      row.append(title, labeled('Description', description), labeled('Gmail', email), labeled('Nouveau mot de passe', password), actions);
+      if (b.email) row.append(calendarStatus(b));
       list.append(row);
     }
   } catch (err) {
     $('teamError').textContent = err.message;
   }
+}
+
+// Dit si l'agenda du membre est relié au site, et sinon comment le partager.
+function calendarStatus(b) {
+  const box = el('div', 'calendar-status');
+  const check = async () => {
+    box.replaceChildren(el('p', '', 'Vérification de l\'agenda…'));
+    let status;
+    try {
+      status = await api(`/api/admin/barbers/${encodeURIComponent(b.id)}/calendar`);
+    } catch {
+      status = { state: 'error' };
+    }
+    const messages = {
+      ok: 'Google Agenda relié : ses rendez-vous s\'y ajoutent tout seuls.',
+      waiting: 'Google Agenda pas encore partagé avec le site.',
+      off: 'Google Agenda n\'est pas encore configuré sur le site.',
+      error: 'Google ne répond pas pour le moment.',
+    };
+    box.replaceChildren(el('p', status.state === 'ok' ? 'calendar-ok' : '', messages[status.state] || ''));
+    if (status.state === 'waiting') box.append(shareHelp(b, status.account));
+    if (status.state === 'waiting' || status.state === 'error') box.append(button('Vérifier à nouveau', 'link-btn', check));
+  };
+  check();
+  return box;
+}
+
+function shareHelp(b, account) {
+  const details = el('details');
+  const steps = el('ol');
+  const address = el('li', '', 'Cliquez sur « Ajouter des personnes et des groupes » et collez cette adresse : ');
+  address.append(el('code', '', account));
+  steps.append(
+    el('li', '', `Sur un ordinateur, ${b.name} ouvre calendar.google.com avec le compte ${b.email}.`),
+    el('li', '', 'À gauche, sous « Mes agendas », passez la souris sur l\'agenda qui porte son nom, cliquez sur les trois points, puis « Paramètres et partage ».'),
+    el('li', '', 'À gauche, cliquez sur « Partagé avec ».'),
+    address,
+    el('li', '', 'Choisissez « Apporter des modifications (voir les événements privés comme "disponible/occupé") », puis « Envoyer ».'),
+  );
+  details.append(el('summary', '', 'Comment le partager (une seule fois)'), steps);
+  return details;
 }
 
 // Vignette de la photo, avec les boutons pour l'ajouter, la changer ou la retirer.
@@ -602,12 +649,12 @@ async function removePhoto(b) {
   }
 }
 
-async function saveBarber(b, description, password) {
+async function saveBarber(b, changes) {
   $('teamError').textContent = '';
   try {
     await api(`/api/admin/barbers/${encodeURIComponent(b.id)}`, {
       method: 'PUT',
-      body: password ? { description, password } : { description },
+      body: changes,
     });
     loadTeam();
   } catch (err) {
@@ -632,7 +679,7 @@ $('addBarberForm').addEventListener('submit', async (event) => {
   try {
     await api('/api/admin/barbers', {
       method: 'POST',
-      body: { name: form.elements.namedItem('name').value, description: form.elements.namedItem('description').value, password: form.elements.namedItem('password').value },
+      body: { name: form.elements.namedItem('name').value, description: form.elements.namedItem('description').value, email: form.elements.namedItem('email').value, password: form.elements.namedItem('password').value },
     });
     form.reset();
     loadTeam();
@@ -682,11 +729,13 @@ async function eraseClient(client, count) {
   if (!confirm(`Effacer définitivement ${count} rendez-vous et l'historique des e-mails ? `
     + 'Les rendez-vous à venir seront supprimés aussi, sans e-mail au client.')) return;
   try {
-    const { deleted, mailErased } = await api('/api/admin/client-data/erase', { method: 'POST', body: client });
+    const { deleted, mailErased, calendarErased } = await api('/api/admin/client-data/erase', { method: 'POST', body: client });
     $('dataForm').reset();
-    $('dataResult').replaceChildren(el('p', '', `${deleted} rendez-vous effacé(s). ${mailErased
-      ? 'Il ne reste rien dans le site ni dans l\'historique des e-mails. Confirmez-le au client.'
-      : 'L\'historique des e-mails chez Brevo n\'a pas pu être effacé. Le site réessaiera tout seul. Vérifiez dans Brevo avant de confirmer au client.'}`));
+    const lines = [`${deleted} rendez-vous effacé(s).`];
+    if (!mailErased) lines.push('L\'historique des e-mails chez Brevo n\'a pas pu être effacé. Le site réessaiera tout seul. Vérifiez dans Brevo avant de confirmer au client.');
+    if (!calendarErased) lines.push('Le rendez-vous n\'a pas pu être retiré du Google Agenda du coiffeur. Le site réessaiera tout seul. Vérifiez dans l\'agenda avant de confirmer au client.');
+    if (mailErased && calendarErased) lines.push('Il ne reste rien dans le site, dans l\'historique des e-mails ni dans les agendas reliés. Confirmez-le au client.');
+    $('dataResult').replaceChildren(...lines.map((line) => el('p', '', line)));
   } catch (err) {
     $('dataError').textContent = err.message;
   }

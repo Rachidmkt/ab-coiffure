@@ -62,10 +62,28 @@ Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon
 
 Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-mail. Une erreur d'envoi ne bloque jamais une réservation (elle est seulement notée dans les logs Render).
 
+## Google Agenda des coiffeurs
+
+Chaque rendez-vous s'ajoute à l'agenda Google du coiffeur, et en est retiré s'il est annulé. Le site se connecte à Google avec un « compte de service » : une adresse e-mail technique, réservée au site.
+
+**Une seule fois, pour le site :**
+1. Sur https://console.cloud.google.com, créez un projet (par exemple `ab-coiffure`).
+2. Dans **API et services > Bibliothèque**, cherchez **Google Calendar API** et cliquez sur **Activer**.
+3. Dans **IAM et administration > Comptes de service**, créez un compte (par exemple `agenda`). Aucun rôle n'est nécessaire.
+4. Ouvrez ce compte, onglet **Clés > Ajouter une clé > Créer une clé > JSON**. Un fichier se télécharge. C'est un secret : ne l'envoyez à personne et ne le mettez pas sur GitHub.
+5. Sur Render, dans **Environment**, ajoutez `GOOGLE_SERVICE_ACCOUNT` et collez tout le contenu du fichier.
+
+**Une seule fois, pour chaque coiffeur :** le super admin remplit son adresse Gmail dans l'onglet **Équipe**. L'adresse à inviter et les étapes du partage s'affichent sous son nom, puis « Google Agenda relié » quand c'est bon. Les rendez-vous à venir déjà pris s'ajoutent alors aussi.
+
+**Bon à savoir :**
+- Pour annuler, il faut passer par l'espace salon : supprimer l'événement dans Google Agenda n'annule pas le rendez-vous et ne prévient pas le client.
+- Si Google est en panne ou si l'agenda n'est pas encore partagé, la réservation marche quand même et le site réessaie toutes les heures.
+- Les créneaux bloqués ne sont pas ajoutés à l'agenda, et les événements personnels du coiffeur ne bloquent pas la réservation.
+
 ## Données personnelles et mentions légales
 
 - **Pages** : `public/mentions-legales.html` et `public/confidentialite.html`. Les passages surlignés `[xxxx]` sont à remplir par le salon.
-- **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
+- **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo et les événements des Google Agenda. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
 - **Demande d'effacement** : le super admin ouvre l'onglet **Données clients**, cherche par e-mail ou téléphone, puis clique sur **Tout effacer**.
 - **Carte Google** : elle ne se charge qu'après un clic sur « Afficher la carte ».
 - **Suivi des e-mails** : dans Brevo, **Paramètres > Contacts > Consentement au suivi par pixel** (*Per-contact pixel tracking consent*), activez l'option et répondez « Non » au suivi des contacts dont le consentement est inconnu. Sans ce réglage, Brevo ignore la demande de non-suivi envoyée par le site.
@@ -80,6 +98,7 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | --- | --- |
 | `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
 | `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
+| `calendar.js` | Ajoute et retire les rendez-vous dans les Google Agenda des coiffeurs |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |

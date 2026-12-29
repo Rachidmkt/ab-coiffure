@@ -3,6 +3,7 @@ const path = require('path');
 const db = require('./db');
 const auth = require('./auth');
 const mailer = require('./mailer');
+const calendar = require('./calendar');
 
 // ---------- Réglages du salon ----------
 // Les prestations et l'équipe se gèrent depuis l'espace super admin (/admin).
@@ -75,6 +76,10 @@ function makeId(name, existingIds) {
 function publicBarber(b) {
   const photo = b.photo_version ? `/api/barbers/${encodeURIComponent(b.id)}/photo?v=${b.photo_version}` : null;
   return { id: b.id, name: b.name, description: b.description, photo };
+}
+
+function isEmail(text) {
+  return text.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
 }
 
 // ---------- Logique de réservation ----------
@@ -173,7 +178,7 @@ async function createBooking(input, { days, emailRequired, url }) {
   if (start === null) return fail('Heure invalide.');
   if (name.length < 2 || name.length > 60) return fail('Indiquez le nom (2 à 60 caractères).');
   if (!/^(\+33|0)[1-9]\d{8}$/.test(phone)) return fail('Numéro de téléphone invalide (ex. 06 12 34 56 78).');
-  if ((email || emailRequired) && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+  if ((email || emailRequired) && !isEmail(email)) {
     return fail('Adresse e-mail invalide.');
   }
   if (comment.length > 500) return fail('Le commentaire est limité à 500 caractères.');
@@ -215,6 +220,7 @@ async function createBooking(input, { days, emailRequired, url }) {
     await rememberMail(booking.email, booking.day);
     mailer.sendConfirmation({ ...summary, email: booking.email }, url);
   }
+  syncCalendars();
   return { status: 201, body: summary };
 }
 
@@ -227,6 +233,11 @@ async function rememberMail(email, day) {
   } catch (err) {
     console.error('Historique d\'envoi non noté :', err.message);
   }
+}
+
+// Met les Google Agenda à jour, en arrière-plan.
+function syncCalendars() {
+  return calendar.sync(parisNow().day);
 }
 
 // Photo d'un membre de l'équipe.
@@ -364,6 +375,7 @@ app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
       email: deleted.email,
     }, siteUrl(req));
   }
+  syncCalendars();
   res.json({ ok: true, emailSent: Boolean(deleted.email && upcoming && mailer.isConfigured()) });
 });
 
@@ -496,13 +508,32 @@ app.delete('/api/admin/services/:id', requireLogin(true), async (req, res) => {
 
 app.get('/api/admin/barbers', requireLogin(true), async (req, res) => {
   const barbers = await db.getBarbers();
-  res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash) })));
+  res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash), email: b.calendar_email })));
+});
+
+// État de l'agenda d'un membre : "off" (Google non configuré), "none" (pas d'adresse),
+// "waiting" (agenda pas encore partagé), "ok" ou "error" (Google ne répond pas).
+app.get('/api/admin/barbers/:id/calendar', requireLogin(true), async (req, res) => {
+  const barber = (await db.getBarbers()).find((b) => b.id === req.params.id);
+  if (!barber) return res.status(404).json({ error: 'Membre introuvable.' });
+  const account = calendar.accountEmail();
+  if (!account) return res.json({ state: 'off' });
+  if (!barber.calendar_email) return res.json({ state: 'none' });
+  try {
+    const ok = await calendar.canWrite(barber.calendar_email);
+    if (ok) syncCalendars(); // l'agenda vient peut-être d'être partagé : on ajoute les rendez-vous en attente
+    res.json({ state: ok ? 'ok' : 'waiting', account });
+  } catch (err) {
+    console.error('Agenda non vérifié :', err.message);
+    res.json({ state: 'error' });
+  }
 });
 
 app.post('/api/admin/barbers', requireLogin(true), async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const description = String(req.body?.description || '').trim();
   const password = String(req.body?.password || '');
+  const email = String(req.body?.email || '').trim().toLowerCase();
   const barbers = await db.getBarbers();
 
   if (name.length < 2 || name.length > 30) return res.status(400).json({ error: 'Le prénom doit faire entre 2 et 30 caractères.' });
@@ -510,23 +541,30 @@ app.post('/api/admin/barbers', requireLogin(true), async (req, res) => {
   if (barbers.some((b) => b.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'Ce prénom est déjà utilisé.' });
   if (description.length > 80) return res.status(400).json({ error: 'La description est limitée à 80 caractères.' });
   if (password.length < 6) return res.status(400).json({ error: 'Le mot de passe doit faire au moins 6 caractères.' });
+  if (email && !isEmail(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
 
   const barber = await db.addBarber({
     id: makeId(name, barbers.map((b) => b.id)),
     name,
     description,
     password_hash: auth.hashPassword(password),
+    calendar_email: email,
   });
   res.status(201).json(publicBarber(barber));
 });
 
-// Modifie la description et/ou le mot de passe (le prénom sert d'identifiant de connexion).
+// Modifie la description, l'adresse e-mail et/ou le mot de passe (le prénom sert d'identifiant de connexion).
 app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   const changes = {};
   if (req.body?.description !== undefined) {
     const description = String(req.body.description).trim();
     if (description.length > 80) return res.status(400).json({ error: 'La description est limitée à 80 caractères.' });
     changes.description = description;
+  }
+  if (req.body?.email !== undefined) {
+    const email = String(req.body.email).trim().toLowerCase();
+    if (email && !isEmail(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
+    changes.calendar_email = email; // vide = plus d'agenda relié
   }
   if (req.body?.password) {
     const password = String(req.body.password);
@@ -535,6 +573,7 @@ app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   }
   const updated = await db.updateBarber(req.params.id, changes);
   if (!updated) return res.status(404).json({ error: 'Membre introuvable.' });
+  if (changes.calendar_email !== undefined) syncCalendars();
   res.json({ ok: true });
 });
 
@@ -571,6 +610,7 @@ app.delete('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
     });
   }
   await db.deleteBarber(barber.id);
+  syncCalendars();
   res.json({ ok: true });
 });
 
@@ -582,7 +622,7 @@ function readClient(body) {
   const email = String(body?.email || '').trim().toLowerCase();
   const phone = String(body?.phone || '').replace(/[\s.-]/g, '').replace(/^(\+33|0033)/, '0');
   if (!email && !phone) return { error: 'Indiquez un e-mail ou un téléphone.' };
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Adresse e-mail invalide.' };
+  if (email && !isEmail(email)) return { error: 'Adresse e-mail invalide.' };
   if (phone && !/^0[1-9]\d{8}$/.test(phone)) return { error: 'Numéro de téléphone invalide.' };
   // Le même numéro a pu être enregistré sous la forme 06… ou +336…
   return { email, phones: phone ? [phone, `+33${phone.slice(1)}`] : [] };
@@ -605,7 +645,10 @@ app.post('/api/admin/client-data/erase', requireLogin(true), async (req, res) =>
   const emails = [...new Set([email, ...deleted.map((b) => b.email)].filter(Boolean))];
   let mailErased = true;
   for (const address of emails) mailErased = (await eraseMailHistory(address)) && mailErased;
-  res.json({ deleted: deleted.length, mailErased });
+  await syncCalendars();
+  const ids = deleted.map((b) => b.id);
+  const calendarErased = !(await db.getCalendarEvents()).some((e) => ids.includes(e.booking_id));
+  res.json({ deleted: deleted.length, mailErased, calendarErased });
 });
 
 // Efface l'historique d'envoi chez Brevo. En cas d'échec, le nettoyage automatique réessaiera.
@@ -624,6 +667,7 @@ async function cleanOldData() {
     const today = parisNow().day;
     const count = await db.deleteBookingsBefore(addDays(today, -KEEP_DAYS));
     if (count) console.log(`Nettoyage : ${count} ancien(s) rendez-vous effacé(s).`);
+    syncCalendars(); // retire aussi les anciens rendez-vous des agendas
     if (!mailer.isConfigured()) return;
     for (const email of await db.getExpiredMails(today)) await eraseMailHistory(email);
   } catch (err) {
@@ -643,8 +687,10 @@ db.init()
   .then(() => {
     app.listen(PORT, () => console.log(`${SALON.name} en ligne sur http://localhost:${PORT}`));
     if (!mailer.isConfigured()) console.warn('ℹ️  BREVO_API_KEY ou MAIL_SENDER absent : aucun e-mail ne sera envoyé.');
+    if (!calendar.isConfigured()) console.warn('ℹ️  GOOGLE_SERVICE_ACCOUNT absent : rien ne sera ajouté dans les agendas.');
     cleanOldData();
     setInterval(cleanOldData, 12 * 3600 * 1000);
+    setInterval(syncCalendars, 3600 * 1000); // réessaie ce qui a échoué (ex. Google en panne)
   })
   .catch((err) => {
     console.error('Impossible de se connecter à la base de données :', err.message);
