@@ -15,6 +15,7 @@ const SALON = {
   closingMinutes: 20 * 60, // 20h00 : un rendez-vous doit être terminé à cette heure
   slotStep: 15, // un créneau de départ toutes les 15 minutes
   daysAhead: 14, // réservation possible sur les 14 prochains jours
+  minNoticeMinutes: 120, // un client réserve au moins 2 h à l'avance (à 15h, à partir de 17h)
   adminDaysAhead: 60, // le salon peut ajouter un rendez-vous jusqu'à 60 jours à l'avance
   timeZone: 'Europe/Paris',
 };
@@ -105,12 +106,18 @@ function freeBarbers(barbers, bookings, start, end) {
   );
 }
 
-// Heures de début possibles pour une durée et un coiffeur ("any" = peu importe).
-function availableStarts(day, barbers, bookings, duration, barberId) {
+// Vrai si cette heure est déjà passée ou, pour un client, trop proche de l'heure actuelle.
+// `notice` : délai minimum en minutes avant le rendez-vous (0 pour le salon).
+function isTooSoon(day, start, notice) {
   const now = parisNow();
+  return day === now.day && (start <= now.minutes || start < now.minutes + notice);
+}
+
+// Heures de début possibles pour une durée et un coiffeur ("any" = peu importe).
+function availableStarts(day, barbers, bookings, duration, barberId, notice) {
   const starts = [];
   for (let start = SALON.openingMinutes; start + duration <= SALON.closingMinutes; start += SALON.slotStep) {
-    if (day === now.day && start <= now.minutes) continue; // pas de créneau déjà passé
+    if (isTooSoon(day, start, notice)) continue;
     const free = freeBarbers(barbers, bookings, start, start + duration);
     const ok = barberId === 'any' ? free.length > 0 : free.some((b) => b.id === barberId);
     if (ok) starts.push(start);
@@ -141,7 +148,7 @@ app.get('/api/config', async (req, res) => {
 
 // ---------- Créneaux et création de rendez-vous (site public et espace salon) ----------
 
-// Calcule les créneaux libres. Renvoie { error } ou { slots, duration, price }.
+// Calcule les créneaux libres pour l'espace salon (sans délai minimum). Renvoie { error } ou { slots, duration, price }.
 async function findSlots({ day, serviceIds, barber, days }) {
   const [allServices, barbers] = await Promise.all([db.getServices(), db.getBarbers()]);
   const services = pickServices(allServices, serviceIds);
@@ -150,7 +157,7 @@ async function findSlots({ day, serviceIds, barber, days }) {
   if (!isValidBarber(barbers, barber)) return { error: 'Coiffeur invalide.' };
 
   const bookings = await db.getBookingsForDay(day);
-  const slots = availableStarts(day, barbers, bookings, services.duration, barber).map(toTime);
+  const slots = availableStarts(day, barbers, bookings, services.duration, barber, 0).map(toTime);
   return { slots, duration: services.duration, price: services.price };
 }
 
@@ -162,8 +169,9 @@ function siteUrl(req) {
 // Vérifie et enregistre un rendez-vous, puis envoie l'e-mail de confirmation s'il y a une adresse.
 // Renvoie { status, body } pour la réponse HTTP.
 // `emailRequired` : obligatoire sur le site, facultatif quand le salon ajoute un rendez-vous.
+// `notice` : délai minimum en minutes avant le rendez-vous (aucun quand le salon l'ajoute).
 // `notify` : prévenir le salon sur ses téléphones (réservation faite par un client).
-async function createBooking(input, { days, emailRequired, url, notify = false }) {
+async function createBooking(input, { days, emailRequired, url, notice = 0, notify = false }) {
   const { day, time, barber } = input;
   const name = String(input.name || '').trim();
   const phone = String(input.phone || '').replace(/[\s.-]/g, '');
@@ -185,11 +193,16 @@ async function createBooking(input, { days, emailRequired, url, notify = false }
   }
   if (comment.length > 500) return fail('Le commentaire est limité à 500 caractères.');
 
+  if (notice && isTooSoon(day, start, notice)) {
+    // 409 : le site recharge le planning, l'heure a pu devenir trop proche pendant la saisie.
+    return { status: 409, body: { error: `Réservez au moins ${notice / 60} h à l'avance. Choisissez une heure plus tard ou appelez le salon.` } };
+  }
+
   const end = start + services.duration;
 
   const booking = await db.bookSlot(day, (existing) => {
     // On revérifie ici, sous verrou, que le créneau est toujours libre.
-    if (!availableStarts(day, barbers, existing, services.duration, barber).includes(start)) return null;
+    if (!availableStarts(day, barbers, existing, services.duration, barber, notice).includes(start)) return null;
     const free = freeBarbers(barbers, existing, start, end);
     const assigned = barber === 'any' ? free[0] : free.find((b) => b.id === barber);
     return {
@@ -282,7 +295,9 @@ app.get('/api/availability', async (req, res) => {
     times,
     days: days.map((day) => ({
       day,
-      free: availableStarts(day, barbers, bookings.filter((b) => b.day === day), services.duration, barber).map(toTime),
+      free: availableStarts(
+        day, barbers, bookings.filter((b) => b.day === day), services.duration, barber, SALON.minNoticeMinutes,
+      ).map(toTime),
     })),
   });
 });
@@ -290,7 +305,7 @@ app.get('/api/availability', async (req, res) => {
 // Réservation par un client sur le site.
 app.post('/api/bookings', async (req, res) => {
   const { status, body } = await createBooking(req.body || {}, {
-    days: bookableDays(), emailRequired: true, url: siteUrl(req), notify: true,
+    days: bookableDays(), emailRequired: true, url: siteUrl(req), notice: SALON.minNoticeMinutes, notify: true,
   });
   res.status(status).json(body);
 });

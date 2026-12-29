@@ -106,7 +106,7 @@ Chaque rendez-vous s'ajoute à l'agenda Google du coiffeur, et en est retiré s'
 
 ## Modifier les horaires
 
-En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60).
+En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60), délai minimum avant un rendez-vous pris par un client (2 h ; le salon n'a pas de délai).
 
 ## Fichiers
 
