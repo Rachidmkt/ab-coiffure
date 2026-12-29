@@ -140,6 +140,31 @@
         </form>
 
         <div id="bookingList"></div>
+
+        <!-- Déplacer un rendez-vous (le client a appelé) -->
+        <dialog class="move-dialog" id="moveDialog" aria-labelledby="moveTitle">
+          <form class="new-booking" id="moveForm" novalidate>
+            <h3 id="moveTitle">Déplacer le rendez-vous</h3>
+            <p class="move-current" id="moveCurrent"></p>
+            <div class="nb-grid">
+              <label id="moveBarberField">Coiffeur
+                <select id="moveBarber"></select>
+              </label>
+              <label>Nouvelle date
+                <input type="date" id="moveDay" required>
+              </label>
+              <label>Nouvelle heure
+                <select id="moveTime" required></select>
+              </label>
+            </div>
+            <p class="hint" id="moveNotice"></p>
+            <div class="nb-actions">
+              <button type="button" class="btn btn-ghost" id="moveCancel">Fermer</button>
+              <button type="submit" class="btn" id="moveSubmit">Déplacer</button>
+            </div>
+            <p class="form-error" id="moveError" role="alert"></p>
+          </form>
+        </dialog>
       </section>
 
       <section id="servicesPanel" class="panel" hidden>

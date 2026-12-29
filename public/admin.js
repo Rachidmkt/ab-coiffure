@@ -1,5 +1,5 @@
 // Espace salon.
-// - Membres de l'équipe : rendez-vous à venir (filtre par coiffeur, annulation).
+// - Membres de l'équipe : rendez-vous à venir (filtre par coiffeur, déplacement, annulation).
 // - Super admin : en plus, gestion des prestations et de l'équipe (comptes).
 // Le jeton de connexion est gardé jusqu'à la fermeture de l'onglet (sessionStorage),
 // ou 30 jours si l'on coche « Rester connecté » (localStorage).
@@ -86,6 +86,7 @@ function showLogin(message = '') {
   $('app').hidden = true;
   closeNewBooking();
   closeNewBlock();
+  $('moveDialog').close();
   $('logoutBtn').hidden = true;
 }
 
@@ -224,11 +225,12 @@ function renderBookings() {
       info.append(contact);
       if (b.comment) info.append(el('p', 'admin-comment', `« ${b.comment} »`));
 
-      li.append(
-        el('div', 'admin-time', `${b.time} – ${b.endTime}`),
-        info,
-        button('Annuler', 'btn btn-danger', () => cancelBooking(b)),
+      const actions = el('div', 'admin-actions');
+      actions.append(
+        button('Déplacer', 'btn btn-ghost btn-small', () => openMove(b)),
+        button('Annuler', 'btn btn-danger btn-small', () => cancelBooking(b)),
       );
+      li.append(el('div', 'admin-time', `${b.time} – ${b.endTime}`), info, actions);
       ul.append(li);
     }
     section.append(el('h3', '', formatDay(day)), ul);
@@ -271,6 +273,78 @@ async function cancelBooking(b) {
     if (user) alert(err.message);
   }
 }
+
+// ---------- Déplacer un rendez-vous ----------
+// Un membre de l'équipe choisit la date et l'heure ; le super admin peut aussi changer de coiffeur.
+
+let moving = null; // rendez-vous en cours de déplacement
+let moveRequest = 0;
+
+async function openMove(b) {
+  try {
+    catalog = await (await fetch('/api/config')).json();
+  } catch {
+    alert('Pas de connexion internet. Réessayez dans un instant.');
+    return;
+  }
+  moving = b;
+  $('moveError').textContent = '';
+  $('moveCurrent').textContent = `${b.name}, ${formatDay(b.day)} à ${b.time.replace(':', 'h')} avec ${b.barber}. ${b.services}.`;
+  $('moveNotice').textContent = b.email
+    ? 'Le client recevra un e-mail avec la nouvelle heure.'
+    : 'Pas d\'e-mail pour ce client : dites-lui la nouvelle heure au téléphone.';
+  $('moveBarberField').hidden = user.role !== 'super';
+  $('moveBarber').replaceChildren(...catalog.barbers.map((x) => new Option(x.name, x.id, false, x.id === b.barberId)));
+  const max = new Date();
+  max.setDate(max.getDate() + catalog.salon.adminDaysAhead - 1);
+  $('moveDay').min = isoDate(new Date());
+  $('moveDay').max = isoDate(max);
+  $('moveDay').value = b.day;
+  $('moveDialog').showModal();
+  loadMoveSlots();
+}
+
+async function loadMoveSlots() {
+  const requestId = ++moveRequest;
+  const select = $('moveTime');
+  select.replaceChildren(new Option('Chargement…', ''));
+  $('moveSubmit').disabled = true;
+  const params = new URLSearchParams({ day: $('moveDay').value, barber: $('moveBarber').value });
+  try {
+    const { slots } = await api(`/api/admin/bookings/${moving.id}/slots?${params}`);
+    if (requestId !== moveRequest) return;
+    // Aucune heure choisie d'avance : un appui trop rapide ne déplace pas le rendez-vous par erreur.
+    select.replaceChildren(new Option(slots.length ? 'Choisissez une heure' : 'Aucun créneau libre ce jour-là', ''));
+    for (const time of slots) select.append(new Option(time.replace(':', 'h'), time));
+    $('moveSubmit').disabled = !slots.length;
+  } catch (err) {
+    if (requestId === moveRequest) select.replaceChildren(new Option(err.message, ''));
+  }
+}
+
+['moveBarber', 'moveDay'].forEach((id) => $(id).addEventListener('change', () => {
+  $('moveError').textContent = '';
+  loadMoveSlots();
+}));
+$('moveCancel').addEventListener('click', () => $('moveDialog').close());
+
+$('moveForm').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('moveError').textContent = '';
+  if (!$('moveTime').value) return ($('moveError').textContent = 'Choisissez une heure.');
+  $('moveSubmit').disabled = true; // un double appui ne doit pas envoyer deux demandes
+  try {
+    await api(`/api/admin/bookings/${moving.id}`, {
+      method: 'PUT',
+      body: { barber: $('moveBarber').value, day: $('moveDay').value, time: $('moveTime').value },
+    });
+    $('moveDialog').close();
+    loadBookings();
+  } catch (err) {
+    $('moveError').textContent = err.message;
+    if (user) loadMoveSlots(); // si le créneau a été pris entre-temps
+  }
+});
 
 // ---------- Ajout d'un rendez-vous par le salon ----------
 // Un membre de l'équipe ajoute pour lui-même ; le super admin choisit le coiffeur.

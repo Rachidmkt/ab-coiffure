@@ -44,9 +44,11 @@ Ensuite, chaque modification envoyée sur GitHub est redéployée automatiquemen
 Il y a deux types de comptes :
 
 - **Super admin** : nom `admin` et le mot de passe `ADMIN_PASSWORD` défini sur Render. Il voit tous les rendez-vous et, en plus, gère les **prestations** (ajouter, modifier, supprimer) et l'**équipe** (ajouter un membre avec son mot de passe, ajouter ou changer sa photo (sans photo, le logo du salon s'affiche), changer un mot de passe, supprimer un membre). Les photos sont recadrées et réduites automatiquement, puis stockées dans la base Neon.
-- **Membre de l'équipe** : son prénom et le mot de passe choisi par le super admin. Il voit et annule **uniquement ses propres** rendez-vous.
+- **Membre de l'équipe** : son prénom et le mot de passe choisi par le super admin. Il voit, déplace et annule **uniquement ses propres** rendez-vous.
 
 Les deux types de comptes peuvent **ajouter un rendez-vous** (bouton « + Nouveau rendez-vous », par exemple pour un client qui appelle), jusqu'à 60 jours à l'avance, avec l'e-mail facultatif. Un membre de l'équipe ajoute seulement pour lui-même ; le super admin choisit le coiffeur.
+
+Quand un client appelle pour changer la date ou l'heure, le bouton **Déplacer** propose les créneaux libres (jusqu'à 60 jours, sans délai minimum). Les prestations et le prix ne changent pas. Le client reçoit un e-mail avec la nouvelle heure s'il a donné son adresse. Un membre de l'équipe déplace seulement ses rendez-vous ; le super admin déplace ceux de tout le monde et peut changer de coiffeur. Les clients ne peuvent pas déplacer eux-mêmes.
 
 Chaque compte peut aussi **bloquer un créneau** quand un coiffeur n'est pas disponible (une plage horaire ou toute la journée, avec un motif facultatif). Les clients ne peuvent plus réserver sur cette période. Un membre de l'équipe bloque seulement ses créneaux, le super admin ceux de tout le monde. Si des rendez-vous existent déjà sur la période, il faut d'abord les annuler (le client est prévenu par e-mail).
 
@@ -68,7 +70,7 @@ Quand un client réserve sur le site, le coiffeur concerné est prévenu, et le 
 
 ## E-mails aux clients (Brevo)
 
-Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon lui ajoute un rendez-vous avec son e-mail), et un e-mail d'annulation quand un coiffeur ou le super admin annule un rendez-vous à venir.
+Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon lui ajoute un rendez-vous avec son e-mail), un e-mail avec la nouvelle heure quand le salon déplace son rendez-vous, et un e-mail d'annulation quand un coiffeur ou le super admin annule un rendez-vous à venir.
 
 1. Dans Brevo, **Expéditeurs, domaines et IP dédiées** : vérifiez l'adresse d'envoi (idéalement sur votre propre nom de domaine, sinon les e-mails risquent d'arriver en spam).
 2. Dans Brevo, **SMTP & API > Clés API** : créez une clé.
@@ -93,7 +95,7 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | Fichier | Rôle |
 | --- | --- |
 | `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
-| `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
+| `mailer.js` | E-mails de confirmation, de déplacement et d'annulation envoyés aux clients via Brevo |
 | `push.js` | Notifications sur les téléphones de l'équipe quand un client réserve |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
