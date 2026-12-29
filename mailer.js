@@ -1,4 +1,4 @@
-// E-mails aux clients via Brevo : confirmation de réservation et annulation par le salon.
+// E-mails aux clients via Brevo : confirmation de réservation, déplacement et annulation par le salon.
 // Variables à définir sur Render :
 //   BREVO_API_KEY : clé API Brevo (Brevo > SMTP & API > Clés API)
 //   MAIL_SENDER   : adresse d'envoi validée dans Brevo (Brevo > Expéditeurs)
@@ -97,10 +97,31 @@ function sendConfirmation(booking, siteUrl) {
       `Bonjour ${escapeHtml(booking.name)},`,
       `Nous vous attendons le <strong>${when}</strong> avec <strong>${escapeHtml(booking.barber)}</strong>.`,
       `Prestations : ${escapeHtml(booking.services)} · ${booking.price} € (fin prévue vers ${formatTime(booking.endTime)}).`,
-      `Un empêchement ? Merci de prévenir le salon au <a href="tel:+33758015420" style="color:#8c6a36">${SALON_PHONE}</a>.`,
+      `Un empêchement, ou besoin de changer la date ou l'heure ? Appelez le salon au <a href="tel:+33758015420" style="color:#8c6a36">${SALON_PHONE}</a>.`,
     ], siteUrl),
     text: `Bonjour ${booking.name},\n\nVotre rendez-vous chez ${SALON_NAME} est confirmé : ${when} avec ${booking.barber}.\n`
-      + `Prestations : ${booking.services} (${booking.price} €).\n\nUn empêchement ? Appelez le ${SALON_PHONE}.${textFooter(siteUrl)}`,
+      + `Prestations : ${booking.services} (${booking.price} €).\n\nUn empêchement, ou besoin de changer la date ou l'heure ? Appelez le ${SALON_PHONE}.${textFooter(siteUrl)}`,
+  });
+}
+
+// `booking` : comme pour sendConfirmation, plus l'ancien rendez-vous { oldDay, oldTime, oldBarber }
+function sendMove(booking, siteUrl) {
+  const when = `${formatDay(booking.day)} à ${formatTime(booking.time)}`;
+  const oldWhen = `${formatDay(booking.oldDay)} à ${formatTime(booking.oldTime)}`;
+  sendInBackground({
+    to: booking.email,
+    name: booking.name,
+    subject: `Votre rendez-vous chez ${SALON_NAME} est déplacé au ${formatDay(booking.day)} à ${formatTime(booking.time)}`,
+    html: layout('Votre rendez-vous a été déplacé', [
+      `Bonjour ${escapeHtml(booking.name)},`,
+      `Nous vous attendons maintenant le <strong>${when}</strong> avec <strong>${escapeHtml(booking.barber)}</strong>.`,
+      `Ce rendez-vous remplace celui du ${oldWhen} avec ${escapeHtml(booking.oldBarber)}.`,
+      `Prestations : ${escapeHtml(booking.services)} · ${booking.price} € (fin prévue vers ${formatTime(booking.endTime)}).`,
+      `Cette heure ne vous convient pas ? Appelez le salon au <a href="tel:+33758015420" style="color:#8c6a36">${SALON_PHONE}</a>.`,
+    ], siteUrl),
+    text: `Bonjour ${booking.name},\n\nVotre rendez-vous chez ${SALON_NAME} a été déplacé : ${when} avec ${booking.barber}.\n`
+      + `Il remplace celui du ${oldWhen} avec ${booking.oldBarber}.\n`
+      + `Prestations : ${booking.services} (${booking.price} €).\n\nCette heure ne vous convient pas ? Appelez le ${SALON_PHONE}.${textFooter(siteUrl)}`,
   });
 }
 
@@ -137,4 +158,4 @@ async function deleteHistory(email) {
   return false;
 }
 
-module.exports = { isConfigured, sendConfirmation, sendCancellation, deleteHistory };
+module.exports = { isConfigured, sendConfirmation, sendMove, sendCancellation, deleteHistory };

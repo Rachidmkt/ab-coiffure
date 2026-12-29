@@ -288,6 +288,50 @@ async function bookSlot(day, decide) {
   }
 }
 
+// Déplace un rendez-vous, sans risque de double réservation.
+// `decide(booking, others)` reçoit le rendez-vous et les autres réservations du nouveau jour. Elle renvoie
+// { start_min, end_min, barber }, ou null si le déplacement n'est pas possible.
+// Renvoie { before, after }, ou null si rien n'a changé. Avec `barberId`, seulement s'il appartient à ce coiffeur.
+async function moveBooking(id, day, barberId, decide) {
+  if (!pool) {
+    const booking = memory.bookings.find((b) =>
+      b.id === id && b.kind === 'booking' && (!barberId || b.barber === barberId));
+    const change = booking && decide(booking, memory.bookings.filter((b) => b.day === day && b.id !== id));
+    if (!change) return null;
+    const before = { ...booking };
+    Object.assign(booking, { day, ...change });
+    return { before, after: { ...booking } };
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Même verrou que bookSlot : personne ne peut prendre le nouveau créneau en même temps.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [day]);
+    const { rows: [before] } = await client.query(
+      `SELECT * FROM bookings WHERE id = $1 AND kind = 'booking' AND ($2::text IS NULL OR barber = $2) FOR UPDATE`,
+      [id, barberId]
+    );
+    const { rows: others } = await client.query('SELECT * FROM bookings WHERE day = $1 AND id <> $2', [day, id]);
+    const change = before && decide(before, others);
+    if (!change) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    const { rows: [after] } = await client.query(
+      'UPDATE bookings SET day = $2, start_min = $3, end_min = $4, barber = $5 WHERE id = $1 RETURNING *',
+      [id, day, change.start_min, change.end_min, change.barber]
+    );
+    await client.query('COMMIT');
+    return { before, after };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // Supprime un rendez-vous ("booking") ou un créneau bloqué ("block") et le renvoie (null si introuvable).
 // Avec `barberId`, seulement s'il appartient à ce coiffeur.
 async function deleteBooking(id, barberId = null, kind = 'booking') {
@@ -433,7 +477,7 @@ module.exports = {
   init,
   getServices, addService, updateService, deleteService,
   getBarbers, addBarber, updateBarber, deleteBarber, getBarberPhoto, setBarberPhoto,
-  getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking,
+  getBookingsForDay, getBookingsFrom, bookSlot, moveBooking, deleteBooking,
   findClientBookings, deleteClientBookings, deleteBookingsBefore,
   rememberMail, expireMail, getExpiredMails, forgetMail,
   initSettings, getPushSubscriptions, savePushSubscription, deletePushSubscription,

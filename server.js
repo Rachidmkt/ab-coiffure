@@ -402,6 +402,7 @@ app.get('/api/admin/bookings', requireLogin(), async (req, res) => {
     time: toTime(b.start_min),
     endTime: toTime(b.end_min),
     barber: barbers.find((x) => x.id === b.barber)?.name || b.barber,
+    barberId: b.barber,
     services: b.services,
     price: b.price,
     name: b.client_name,
@@ -444,6 +445,73 @@ function adminDays() {
 function barberFor(req, requested) {
   return req.user.role === 'super' ? requested : req.user.id;
 }
+
+// ---------- Déplacer un rendez-vous ----------
+// Le client appelle, le salon change la date, l'heure ou (super admin) le coiffeur.
+// Les prestations, la durée et le prix ne changent pas. Pas de délai minimum, comme pour un ajout par le salon.
+
+// Heures où ce rendez-vous peut aller. Son propre créneau ne le gêne pas, mais son heure actuelle n'est pas proposée.
+function moveStarts(booking, others, day, barbers, barberId) {
+  return availableStarts(day, barbers, others, booking.end_min - booking.start_min, barberId, 0)
+    .filter((start) => day !== booking.day || barberId !== booking.barber || start !== booking.start_min);
+}
+
+// Lit le jour et le coiffeur demandés. Renvoie { error } ou { id, day, barberId, barbers }.
+async function readMove(req, input) {
+  const id = Number(req.params.id);
+  const barbers = await db.getBarbers();
+  const barberId = barberFor(req, input?.barber);
+  if (!Number.isInteger(id)) return { error: 'Identifiant invalide.' };
+  if (!adminDays().includes(input?.day)) return { error: `Date invalide (${SALON.adminDaysAhead} jours maximum).` };
+  if (!barbers.some((b) => b.id === barberId)) return { error: 'Choisissez un coiffeur.' };
+  return { id, day: input.day, barberId, barbers };
+}
+
+app.get('/api/admin/bookings/:id/slots', requireLogin(), async (req, res) => {
+  const { error, id, day, barberId, barbers } = await readMove(req, req.query);
+  if (error) return res.status(400).json({ error });
+  const booking = (await db.getBookingsFrom(parisNow().day, req.user.id)).find((b) => b.id === id && b.kind === 'booking');
+  if (!booking) return res.status(404).json({ error: 'Réservation introuvable.' });
+  const others = (await db.getBookingsForDay(day)).filter((b) => b.id !== id);
+  res.json({ slots: moveStarts(booking, others, day, barbers, barberId).map(toTime) });
+});
+
+app.put('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
+  const { error, id, day, barberId, barbers } = await readMove(req, req.body);
+  const start = toMinutes(req.body?.time);
+  if (error) return res.status(400).json({ error });
+  if (start === null) return res.status(400).json({ error: 'Heure invalide.' });
+
+  let found = false;
+  const moved = await db.moveBooking(id, day, req.user.id, (booking, others) => {
+    found = true;
+    // On revérifie ici, sous verrou, que le créneau est toujours libre.
+    if (!moveStarts(booking, others, day, barbers, barberId).includes(start)) return null;
+    return { start_min: start, end_min: start + booking.end_min - booking.start_min, barber: barberId };
+  });
+  if (!found) return res.status(404).json({ error: 'Réservation introuvable.' });
+  if (!moved) return res.status(409).json({ error: 'Ce créneau n\'est pas libre. Choisissez-en un autre.' });
+
+  const { before, after } = moved;
+  const barberName = (wanted) => barbers.find((b) => b.id === wanted)?.name || wanted;
+  if (after.email) {
+    await rememberMail(after.email, after.day);
+    mailer.sendMove({
+      day: after.day,
+      time: toTime(after.start_min),
+      endTime: toTime(after.end_min),
+      barber: barberName(after.barber),
+      oldDay: before.day,
+      oldTime: toTime(before.start_min),
+      oldBarber: barberName(before.barber),
+      services: after.services,
+      price: after.price,
+      name: after.client_name,
+      email: after.email,
+    }, siteUrl(req));
+  }
+  res.json({ ok: true, emailSent: Boolean(after.email && mailer.isConfigured()) });
+});
 
 // ---------- Créneaux bloqués (coiffeur indisponible) ----------
 // Un créneau bloqué est enregistré comme une réservation de type "block" : il occupe le coiffeur,
