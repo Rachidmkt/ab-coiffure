@@ -79,11 +79,16 @@ async function init() {
 
     -- Événements ajoutés dans les Google Agenda des coiffeurs, pour pouvoir les retirer ensuite.
     CREATE TABLE IF NOT EXISTS calendar_events (
-      id          TEXT    PRIMARY KEY,             -- identifiant de l'événement chez Google
+      id          TEXT    PRIMARY KEY,             -- référence écrite dans l'événement
       calendar_id TEXT    NOT NULL,                -- agenda (adresse Gmail du coiffeur)
       booking_id  INTEGER NOT NULL,
       created     BOOLEAN NOT NULL DEFAULT false   -- true quand Google a confirmé l'ajout
     );
+    -- Identifiant donné par Google, et horaire : ils servent à retrouver l'événement une fois le rendez-vous annulé.
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS google_id TEXT    NOT NULL DEFAULT '';
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS day       TEXT    NOT NULL DEFAULT '';
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS start_min INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS end_min   INTEGER NOT NULL DEFAULT 0;
   `);
 
   const { rows: [{ count: serviceCount }] } = await pool.query('SELECT count(*)::int AS count FROM services');
@@ -394,14 +399,17 @@ async function getCalendarEvents() {
   return rows;
 }
 
-async function addCalendarEvent({ id, calendar_id, booking_id }) {
-  if (!pool) return void memory.calendarEvents.push({ id, calendar_id, booking_id, created: false });
-  await pool.query('INSERT INTO calendar_events (id, calendar_id, booking_id) VALUES ($1, $2, $3)', [id, calendar_id, booking_id]);
+async function addCalendarEvent(event) {
+  if (!pool) return void memory.calendarEvents.push({ ...event, google_id: '' });
+  await pool.query(
+    'INSERT INTO calendar_events (id, calendar_id, booking_id, day, start_min, end_min) VALUES ($1, $2, $3, $4, $5, $6)',
+    [event.id, event.calendar_id, event.booking_id, event.day, event.start_min, event.end_min]
+  );
 }
 
-async function markCalendarEventCreated(id) {
-  if (!pool) return void (memory.calendarEvents.find((e) => e.id === id).created = true);
-  await pool.query('UPDATE calendar_events SET created = true WHERE id = $1', [id]);
+async function markCalendarEventCreated(id, googleId) {
+  if (!pool) return void Object.assign(memory.calendarEvents.find((e) => e.id === id), { created: true, google_id: googleId });
+  await pool.query('UPDATE calendar_events SET created = true, google_id = $2 WHERE id = $1', [id, googleId]);
 }
 
 async function deleteCalendarEvent(id) {
