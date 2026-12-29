@@ -233,6 +233,18 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
 .chip input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
 .chip input:disabled + span { opacity: 0.4; cursor: not-allowed; }
 
+/* Choix du coiffeur : toutes les cases ont la même taille, avec la petite photo de chaque membre */
+#barberChoices { display: grid; grid-template-columns: repeat(auto-fill, 10.5rem); grid-auto-rows: 1fr; }
+#barberChoices .chip span { height: 100%; justify-content: center; }
+#barberChoices .chip-photo span { flex-direction: row; gap: 0.6rem; white-space: normal; }
+#barberChoices .chip-photo strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.2; }
+.chip .avatar { flex: none; width: 42px; height: 42px; margin: 0; }
+@media (max-width: 600px) {
+  /* deux par ligne, ou une seule sur les très petits écrans pour ne pas couper les prénoms */
+  #barberChoices { grid-template-columns: repeat(auto-fill, minmax(8.7rem, 1fr)); }
+  #barberChoices .chip span { padding-inline: 0.5rem; }
+}
+
 /* Planning : une colonne par jour, les heures empilées. La grille défile, les jours restent visibles en haut. */
 .planning { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .planning-nav { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); }
