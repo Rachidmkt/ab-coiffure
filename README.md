@@ -86,7 +86,7 @@ Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-ma
 
 ## Modifier les horaires
 
-En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60).
+En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours réservables par les clients (14) et par le salon (60), délai minimum avant un rendez-vous pris par un client (2 h ; le salon n'a pas de délai).
 
 ## Fichiers
 
