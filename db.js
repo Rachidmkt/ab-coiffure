@@ -19,13 +19,13 @@ const DEFAULT_BARBERS = [
 ];
 
 let pool = null;
-const memory = { bookings: [], services: [], barbers: [], mailHistory: new Map(), calendarEvents: [], pushSubscriptions: [], nextBookingId: 1, nextPosition: 1 };
+const memory = { bookings: [], services: [], barbers: [], mailHistory: new Map(), pushSubscriptions: [], nextBookingId: 1, nextPosition: 1 };
 
 async function init() {
   if (!process.env.DATABASE_URL) {
     console.warn('⚠️  DATABASE_URL absent : données stockées en mémoire (mode test).');
     DEFAULT_SERVICES.forEach((s) => memory.services.push({ ...s, position: memory.nextPosition++ }));
-    DEFAULT_BARBERS.forEach((b) => memory.barbers.push({ ...b, password_hash: '', calendar_email: '', position: memory.nextPosition++ }));
+    DEFAULT_BARBERS.forEach((b) => memory.barbers.push({ ...b, password_hash: '', position: memory.nextPosition++ }));
     return;
   }
   pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -68,27 +68,12 @@ async function init() {
     -- Photo du membre, stockée dans la base (le disque de Render gratuit est effacé à chaque redémarrage).
     ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo         BYTEA;
     ALTER TABLE barbers ADD COLUMN IF NOT EXISTS photo_version INTEGER NOT NULL DEFAULT 0;
-    -- Adresse Gmail du coiffeur, pour ajouter ses rendez-vous à son Google Agenda. Vide = pas d'agenda.
-    ALTER TABLE barbers ADD COLUMN IF NOT EXISTS calendar_email  TEXT NOT NULL DEFAULT '';
 
     -- Adresses à qui Brevo a envoyé un e-mail, et jusqu'à quand garder l'historique d'envoi chez Brevo.
     CREATE TABLE IF NOT EXISTS mail_history (
       email      TEXT PRIMARY KEY,
       keep_until TEXT NOT NULL  -- format AAAA-MM-JJ
     );
-
-    -- Événements ajoutés dans les Google Agenda des coiffeurs, pour pouvoir les retirer ensuite.
-    CREATE TABLE IF NOT EXISTS calendar_events (
-      id          TEXT    PRIMARY KEY,             -- référence écrite dans l'événement
-      calendar_id TEXT    NOT NULL,                -- agenda (adresse Gmail du coiffeur)
-      booking_id  INTEGER NOT NULL,
-      created     BOOLEAN NOT NULL DEFAULT false   -- true quand Google a confirmé l'ajout
-    );
-    -- Identifiant donné par Google, et horaire : ils servent à retrouver l'événement une fois le rendez-vous annulé.
-    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS google_id TEXT    NOT NULL DEFAULT '';
-    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS day       TEXT    NOT NULL DEFAULT '';
-    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS start_min INTEGER NOT NULL DEFAULT 0;
-    ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS end_min   INTEGER NOT NULL DEFAULT 0;
 
     -- Réglages créés par le site lui-même (clés des notifications).
     CREATE TABLE IF NOT EXISTS settings (
@@ -175,7 +160,7 @@ async function getBarbers() {
       .map(({ photo, ...rest }) => ({ ...rest, photo_version: photo ? rest.photo_version : 0 }));
   }
   const { rows } = await pool.query(
-    `SELECT id, name, description, password_hash, calendar_email,
+    `SELECT id, name, description, password_hash,
             CASE WHEN photo IS NULL THEN 0 ELSE photo_version END AS photo_version
      FROM barbers ORDER BY position`
   );
@@ -210,12 +195,12 @@ async function addBarber(barber) {
     memory.barbers.push({ ...barber, position: memory.nextPosition++ });
     return barber;
   }
-  await pool.query('INSERT INTO barbers (id, name, description, password_hash, calendar_email) VALUES ($1, $2, $3, $4, $5)',
-    [barber.id, barber.name, barber.description, barber.password_hash, barber.calendar_email]);
+  await pool.query('INSERT INTO barbers (id, name, description, password_hash) VALUES ($1, $2, $3, $4)',
+    [barber.id, barber.name, barber.description, barber.password_hash]);
   return barber;
 }
 
-// `changes` peut contenir name, description, password_hash et/ou calendar_email.
+// `changes` peut contenir name, description et/ou password_hash.
 async function updateBarber(id, changes) {
   if (!pool) {
     const barber = memory.barbers.find((b) => b.id === id);
@@ -227,10 +212,9 @@ async function updateBarber(id, changes) {
     `UPDATE barbers SET
        name = COALESCE($2, name),
        description = COALESCE($3, description),
-       password_hash = COALESCE($4, password_hash),
-       calendar_email = COALESCE($5, calendar_email)
+       password_hash = COALESCE($4, password_hash)
      WHERE id = $1 RETURNING id`,
-    [id, changes.name ?? null, changes.description ?? null, changes.password_hash ?? null, changes.calendar_email ?? null]
+    [id, changes.name ?? null, changes.description ?? null, changes.password_hash ?? null]
   );
   return rows[0] || null;
 }
@@ -406,32 +390,6 @@ async function forgetMail(email) {
   await pool.query('DELETE FROM mail_history WHERE email = $1', [email]);
 }
 
-// ---------- Google Agenda ----------
-
-async function getCalendarEvents() {
-  if (!pool) return [...memory.calendarEvents];
-  const { rows } = await pool.query('SELECT * FROM calendar_events');
-  return rows;
-}
-
-async function addCalendarEvent(event) {
-  if (!pool) return void memory.calendarEvents.push({ ...event, google_id: '' });
-  await pool.query(
-    'INSERT INTO calendar_events (id, calendar_id, booking_id, day, start_min, end_min) VALUES ($1, $2, $3, $4, $5, $6)',
-    [event.id, event.calendar_id, event.booking_id, event.day, event.start_min, event.end_min]
-  );
-}
-
-async function markCalendarEventCreated(id, googleId) {
-  if (!pool) return void Object.assign(memory.calendarEvents.find((e) => e.id === id), { created: true, google_id: googleId });
-  await pool.query('UPDATE calendar_events SET created = true, google_id = $2 WHERE id = $1', [id, googleId]);
-}
-
-async function deleteCalendarEvent(id) {
-  if (!pool) return void (memory.calendarEvents = memory.calendarEvents.filter((e) => e.id !== id));
-  await pool.query('DELETE FROM calendar_events WHERE id = $1', [id]);
-}
-
 // ---------- Notifications ----------
 
 // Renvoie les réglages { nom: valeur }, en les créant avec `create()` la première fois.
@@ -482,6 +440,5 @@ module.exports = {
   getBookingsForDay, getBookingsFrom, bookSlot, deleteBooking,
   findClientBookings, deleteClientBookings, deleteBookingsBefore,
   rememberMail, expireMail, getExpiredMails, forgetMail,
-  getCalendarEvents, addCalendarEvent, markCalendarEventCreated, deleteCalendarEvent,
   initSettings, getPushSubscriptions, savePushSubscription, deletePushSubscription,
 };
