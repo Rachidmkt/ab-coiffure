@@ -4,6 +4,7 @@ const db = require('./db');
 const auth = require('./auth');
 const mailer = require('./mailer');
 const calendar = require('./calendar');
+const push = require('./push');
 
 // ---------- Réglages du salon ----------
 // Les prestations et l'équipe se gèrent depuis l'espace super admin (/admin).
@@ -161,7 +162,8 @@ function siteUrl(req) {
 // Vérifie et enregistre un rendez-vous, puis envoie l'e-mail de confirmation s'il y a une adresse.
 // Renvoie { status, body } pour la réponse HTTP.
 // `emailRequired` : obligatoire sur le site, facultatif quand le salon ajoute un rendez-vous.
-async function createBooking(input, { days, emailRequired, url }) {
+// `notify` : prévenir le salon sur ses téléphones (réservation faite par un client).
+async function createBooking(input, { days, emailRequired, url, notify = false }) {
   const { day, time, barber } = input;
   const name = String(input.name || '').trim();
   const phone = String(input.phone || '').replace(/[\s.-]/g, '');
@@ -221,6 +223,16 @@ async function createBooking(input, { days, emailRequired, url }) {
     mailer.sendConfirmation({ ...summary, email: booking.email }, url);
   }
   syncCalendars();
+  if (notify) {
+    const now = parisNow();
+    const daysLeft = Math.round((Date.parse(booking.day) - Date.parse(now.day)) / 86_400_000);
+    push.notifyBooking({
+      ...summary,
+      id: booking.id,
+      barberId: booking.barber,
+      minutesLeft: daysLeft * 1440 + booking.start_min - now.minutes,
+    });
+  }
   return { status: 201, body: summary };
 }
 
@@ -277,7 +289,9 @@ app.get('/api/availability', async (req, res) => {
 
 // Réservation par un client sur le site.
 app.post('/api/bookings', async (req, res) => {
-  const { status, body } = await createBooking(req.body || {}, { days: bookableDays(), emailRequired: true, url: siteUrl(req) });
+  const { status, body } = await createBooking(req.body || {}, {
+    days: bookableDays(), emailRequired: true, url: siteUrl(req), notify: true,
+  });
   res.status(status).json(body);
 });
 
@@ -294,18 +308,19 @@ app.post('/api/admin/login', async (req, res) => {
   }
   const name = String(req.body?.name || '').trim();
   const password = String(req.body?.password || '');
+  const remember = req.body?.remember === true; // « Rester connecté »
 
   if (name.toLowerCase() === auth.SUPER_ADMIN_NAME) {
     if (auth.sameText(password, process.env.ADMIN_PASSWORD)) {
       auth.clearFailures(req.ip);
-      return res.json({ token: auth.createToken('super', null), role: 'super', name: 'Super admin' });
+      return res.json({ token: auth.createToken(null, remember), role: 'super', name: 'Super admin' });
     }
   } else {
     const barbers = await db.getBarbers();
     const barber = barbers.find((b) => b.name.toLowerCase() === name.toLowerCase());
     if (barber && auth.checkPassword(password, barber.password_hash)) {
       auth.clearFailures(req.ip);
-      return res.json({ token: auth.createToken('admin', barber.id), role: 'admin', name: barber.name });
+      return res.json({ token: auth.createToken(barber, remember), role: 'admin', name: barber.name });
     }
   }
   auth.recordFailure(req.ip);
@@ -320,19 +335,52 @@ function requireLogin(superOnly = false) {
     const session = auth.readToken((req.get('authorization') || '').replace(/^Bearer /, ''));
     if (!session) return res.status(401).json({ error: 'Session expirée, reconnectez-vous.' });
     if (session.role === 'admin') {
-      // Un membre supprimé ou dont le mot de passe a été retiré perd l'accès immédiatement.
+      // Un membre supprimé ou dont le mot de passe a changé perd l'accès immédiatement.
       const barber = (await db.getBarbers()).find((b) => b.id === session.id);
       if (!barber || !barber.password_hash) return res.status(401).json({ error: 'Ce compte n\'existe plus.' });
-      req.user = { role: 'admin', id: barber.id, name: barber.name };
+      if (session.key !== auth.accountKey(barber)) return res.status(401).json({ error: 'Mot de passe modifié, reconnectez-vous.' });
+      req.user = { role: 'admin', id: barber.id, name: barber.name, key: session.key };
+      if (session.remember) req.newToken = () => auth.createToken(barber, true);
     } else {
-      req.user = { role: 'super', id: null, name: 'Super admin' };
+      if (session.key !== auth.accountKey(null)) return res.status(401).json({ error: 'Session expirée, reconnectez-vous.' });
+      req.user = { role: 'super', id: null, name: 'Super admin', key: session.key };
+      if (session.remember) req.newToken = () => auth.createToken(null, true);
     }
     if (superOnly && req.user.role !== 'super') return res.status(403).json({ error: 'Réservé au super admin.' });
     next();
   };
 }
 
-app.get('/api/admin/me', requireLogin(), (req, res) => res.json(req.user));
+// Avec « Rester connecté », chaque ouverture de l'application prolonge la connexion (nouveau jeton).
+app.get('/api/admin/me', requireLogin(), (req, res) => {
+  const { role, id, name } = req.user;
+  res.json({ role, id, name, token: req.newToken?.() });
+});
+
+// ---------- Notifications sur le téléphone ----------
+// Un membre est prévenu de ses propres rendez-vous ; le super admin de tous.
+
+app.get('/api/admin/push', requireLogin(), (req, res) => res.json({ publicKey: push.getPublicKey() }));
+
+app.post('/api/admin/push', requireLogin(), async (req, res) => {
+  const subscription = push.readSubscription(req.body);
+  if (!subscription) return res.status(400).json({ error: 'Ce navigateur ne permet pas les notifications.' });
+  await push.subscribe(req.user, subscription);
+  res.status(201).json({ ok: true });
+});
+
+// L'adresse d'inscription est secrète et propre au téléphone : la connaître suffit pour l'arrêter.
+// Ainsi, un téléphone dont la connexion a expiré peut quand même couper ses notifications.
+app.delete('/api/admin/push', async (req, res) => {
+  await db.deletePushSubscription(String(req.body?.endpoint || ''));
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/push/test', requireLogin(), async (req, res) => {
+  const sent = await push.sendTest(req.user, String(req.body?.endpoint || ''));
+  if (!sent) return res.status(502).json({ error: 'L\'essai n\'est pas parti. Désactivez puis réactivez les notifications.' });
+  res.json({ ok: true });
+});
 
 // ---------- Rendez-vous ----------
 // Le super admin voit tous les rendez-vous ; un membre de l'équipe seulement les siens.
@@ -573,6 +621,7 @@ app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   const updated = await db.updateBarber(req.params.id, changes);
   if (!updated) return res.status(404).json({ error: 'Membre introuvable.' });
   if (changes.calendar_email !== undefined) syncCalendars();
+  if (changes.password_hash) await push.prune(); // les téléphones connectés avec l'ancien mot de passe
   res.json({ ok: true });
 });
 
@@ -609,6 +658,7 @@ app.delete('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
     });
   }
   await db.deleteBarber(barber.id);
+  await push.prune();
   syncCalendars();
   res.json({ ok: true });
 });
@@ -667,6 +717,7 @@ async function cleanOldData() {
     const count = await db.deleteBookingsBefore(addDays(today, -KEEP_DAYS));
     if (count) console.log(`Nettoyage : ${count} ancien(s) rendez-vous effacé(s).`);
     syncCalendars(); // retire aussi les anciens rendez-vous des agendas
+    await push.prune();
     if (!mailer.isConfigured()) return;
     for (const email of await db.getExpiredMails(today)) await eraseMailHistory(email);
   } catch (err) {
@@ -683,6 +734,8 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 3000;
 
 db.init()
+  // Un souci avec les notifications ne doit pas empêcher de réserver.
+  .then(() => push.init().catch((err) => console.error('Notifications indisponibles :', err.message)))
   .then(() => {
     app.listen(PORT, () => console.log(`${SALON.name} en ligne sur http://localhost:${PORT}`));
     if (!mailer.isConfigured()) console.warn('ℹ️  BREVO_API_KEY ou MAIL_SENDER absent : aucun e-mail ne sera envoyé.');

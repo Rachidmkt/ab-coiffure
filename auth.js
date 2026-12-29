@@ -5,6 +5,7 @@ const crypto = require('crypto');
 
 const SUPER_ADMIN_NAME = 'admin';
 const SESSION_HOURS = 12;
+const REMEMBER_HOURS = 30 * 24; // avec « Rester connecté » : 30 jours après la dernière ouverture
 
 // ---------- Mots de passe ----------
 
@@ -29,8 +30,8 @@ function sameText(a, b) {
 }
 
 // ---------- Jetons de session ----------
-// Un jeton contient le rôle, l'identifiant et la date d'expiration, signé avec une clé
-// dérivée d'ADMIN_PASSWORD. Changer ADMIN_PASSWORD déconnecte donc tout le monde.
+// Un jeton contient le rôle, l'identifiant, l'empreinte du compte et la date d'expiration, signé
+// avec une clé dérivée d'ADMIN_PASSWORD. Changer ADMIN_PASSWORD déconnecte donc tout le monde.
 
 function secret() {
   return crypto.createHash('sha256').update(`session:${process.env.ADMIN_PASSWORD}`).digest();
@@ -40,14 +41,26 @@ function sign(data) {
   return crypto.createHmac('sha256', secret()).update(data).digest('base64url');
 }
 
-function createToken(role, id) {
+// Empreinte d'un compte (`barber`, ou null pour le super admin). Elle change avec le mot de passe :
+// en changer déconnecte les téléphones du membre et arrête leurs notifications.
+function accountKey(barber) {
+  return sign(barber ? `account:${barber.id}:${barber.password_hash}` : 'account:super');
+}
+
+// `barber` : le membre qui se connecte, ou null pour le super admin.
+function createToken(barber, remember = false) {
+  const hours = remember ? REMEMBER_HOURS : SESSION_HOURS;
   const payload = Buffer.from(JSON.stringify({
-    role, id, exp: Date.now() + SESSION_HOURS * 3600 * 1000,
+    role: barber ? 'admin' : 'super',
+    id: barber ? barber.id : null,
+    key: accountKey(barber),
+    remember,
+    exp: Date.now() + hours * 3600 * 1000,
   })).toString('base64url');
   return `${payload}.${sign(payload)}`;
 }
 
-// Renvoie { role, id } si le jeton est valide, sinon null.
+// Renvoie { role, id, key, remember } si le jeton est valide, sinon null.
 function readToken(token) {
   const [payload, signature] = String(token || '').split('.');
   if (!payload || !signature) return null;
@@ -56,7 +69,7 @@ function readToken(token) {
     || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    return data.exp > Date.now() ? { role: data.role, id: data.id } : null;
+    return data.exp > Date.now() ? { role: data.role, id: data.id, key: data.key, remember: Boolean(data.remember) } : null;
   } catch {
     return null;
   }
@@ -93,6 +106,6 @@ function clearFailures(ip) {
 module.exports = {
   SUPER_ADMIN_NAME,
   hashPassword, checkPassword, sameText,
-  createToken, readToken,
+  createToken, readToken, accountKey,
   isBlocked, recordFailure, clearFailures,
 };

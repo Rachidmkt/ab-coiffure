@@ -52,6 +52,20 @@ Chaque compte peut aussi **bloquer un créneau** quand un coiffeur n'est pas dis
 
 Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
 
+## Application sur le téléphone et notifications
+
+L'espace salon s'installe sur le téléphone comme une application : icône avec le logo, plein écran, connexion gardée. C'est gratuit, sans App Store ni Google Play, et il n'y a rien à régler sur Render.
+
+- **iPhone (iOS 16.4 ou plus récent)** : ouvrez `/admin` dans Safari, touchez **Partager**, puis **Sur l'écran d'accueil** et **Ajouter**. Ouvrez la nouvelle icône **A.B Salon** et connectez-vous. Sur iPhone, les notifications ne marchent que depuis cette icône.
+- **Android** : ouvrez `/admin` dans Chrome, connectez-vous, puis touchez **Installer l'application**.
+- **Notifications** : touchez **Activer les notifications** en haut des rendez-vous, puis **Faire un essai**. Chaque personne le fait une fois sur son téléphone.
+
+Quand un client réserve sur le site, le coiffeur concerné est prévenu, et le super admin est prévenu pour toute l'équipe. Les rendez-vous ajoutés par le salon n'envoient pas de notification.
+
+**Téléphone perdu ou volé :** changez le mot de passe du membre dans l'onglet **Équipe** (ou `ADMIN_PASSWORD` pour le super admin). Le téléphone est déconnecté et ne reçoit plus rien.
+
+**Si l'adresse du site change**, chacun doit réinstaller l'application depuis la nouvelle adresse et réactiver les notifications.
+
 ## E-mails aux clients (Brevo)
 
 Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon lui ajoute un rendez-vous avec son e-mail), et un e-mail d'annulation quand un coiffeur ou le super admin annule un rendez-vous à venir.
@@ -101,12 +115,14 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
 | `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
 | `calendar.js` | Ajoute et retire les rendez-vous dans les Google Agenda des coiffeurs |
+| `push.js` | Notifications sur les téléphones de l'équipe quand un client réserve |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
 | `google/agenda.gs` | Script à installer sur le compte Google qui fait le lien avec les agendas |
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
 | `public/script.js` | Affiche les tarifs, affiche le planning (une colonne par jour, heures prises grisées) et envoie la réservation |
 | `public/admin.html` + `admin.js` | Espace salon : rendez-vous, et pour le super admin prestations et équipe |
+| `public/admin-app.js`, `admin-sw.js`, `admin.webmanifest` | Espace salon en application : installation et notifications |
 | `public/mentions-legales.html`, `public/confidentialite.html` | Pages légales |
 | `public/theme.js` | Bouton clair / sombre (clair par défaut, choix mémorisé) |
 | `public/style.css` | Styles des deux thèmes, responsive mobile |

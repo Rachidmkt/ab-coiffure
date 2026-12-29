@@ -539,3 +539,58 @@ select:disabled { opacity: 0.5; }
 .legal li { margin-bottom: 0.5rem; }
 .legal mark { padding: 0.05rem 0.35rem; border-radius: 4px; background: #ffe08a; color: #1c1b19; }
 #dataResult .btn { margin-top: 1rem; }
+
+/* ---------- Espace salon en application, sur téléphone ---------- */
+.starting { margin: 4rem 0; text-align: center; color: var(--muted); }
+.app-card {
+  display: grid;
+  justify-items: start;
+  gap: 0.6rem;
+  padding: 0.9rem 1.1rem;
+  margin-bottom: 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 0.95rem;
+}
+.app-card p { margin: 0; color: var(--muted); }
+.app-card summary { cursor: pointer; font-weight: 600; }
+.app-card ol { margin: 0.6rem 0 0; padding-left: 1.3rem; color: var(--muted); }
+.app-card .link-btn { margin-right: 0.6rem; }
+.app-card .app-message { color: var(--text); }
+.tab svg { display: none; }
+
+/* Dans l'application installée, pas de pied de page ni d'en-tête sous l'encoche */
+.installed .footer { display: none; }
+.installed .header { padding-top: env(safe-area-inset-top); }
+
+@media (max-width: 600px) {
+  .admin-main { padding: 1.2rem 0 3rem; }
+  /* En dessous de 16 px, l'iPhone agrandit la page quand on touche un champ */
+  .admin-main :is(input, select, textarea) { font-size: 16px; }
+  .admin-main .link-btn { padding: 0.35rem 0; }
+  .toolbar-actions { width: 100%; gap: 0.6rem; }
+  .toolbar-actions .choices { width: 100%; }
+  .admin-toolbar .section-sub { margin-bottom: 0; }
+  .toolbar-actions > .btn { flex: 1 1 0; padding: 0.7rem 0.3rem; font-size: 0.9rem; white-space: nowrap; }
+  .admin-item > .btn { justify-self: start; margin-top: 0.3rem; }
+
+  /* Les onglets du super admin passent en bas de l'écran, à portée de pouce */
+  .tabs:not([hidden]) {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: repeat(4, auto);
+    gap: 0;
+    margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+  }
+  .tab { display: grid; justify-items: center; gap: 0.2rem; padding: 0.55rem 0.1rem 0.5rem; border: 0; font-size: 0.72rem; }
+  .tab svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .tab.active { color: var(--accent-strong); }
+  body:has(.tabs:not([hidden])) { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+}
