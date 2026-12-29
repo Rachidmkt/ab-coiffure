@@ -562,11 +562,12 @@ function calendarStatus(b) {
       ok: 'Google Agenda relié : ses rendez-vous s\'y ajoutent tout seuls.',
       waiting: 'Google Agenda pas encore partagé avec le site.',
       off: 'Google Agenda n\'est pas encore configuré sur le site.',
-      error: 'Google ne répond pas pour le moment.',
+      key: 'La clé AGENDA_KEY sur Render n\'est pas celle du script Google.',
+      error: 'Le script Google ne répond pas. Réessayez, puis vérifiez AGENDA_URL sur Render.',
     };
     box.replaceChildren(el('p', status.state === 'ok' ? 'calendar-ok' : '', messages[status.state] || ''));
     if (status.state === 'waiting') box.append(shareHelp(b, status.account));
-    if (status.state === 'waiting' || status.state === 'error') box.append(button('Vérifier à nouveau', 'link-btn', check));
+    if (['waiting', 'key', 'error'].includes(status.state)) box.append(button('Vérifier à nouveau', 'link-btn', check));
   };
   check();
   return box;

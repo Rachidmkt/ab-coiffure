@@ -511,18 +511,17 @@ app.get('/api/admin/barbers', requireLogin(true), async (req, res) => {
   res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash), email: b.calendar_email })));
 });
 
-// État de l'agenda d'un membre : "off" (Google non configuré), "none" (pas d'adresse),
-// "waiting" (agenda pas encore partagé), "ok" ou "error" (Google ne répond pas).
+// État de l'agenda d'un membre : "off" (script Google non configuré), "none" (pas d'adresse),
+// "waiting" (agenda pas encore partagé), "ok", "key" (mauvaise clé) ou "error" (le script ne répond pas).
 app.get('/api/admin/barbers/:id/calendar', requireLogin(true), async (req, res) => {
   const barber = (await db.getBarbers()).find((b) => b.id === req.params.id);
   if (!barber) return res.status(404).json({ error: 'Membre introuvable.' });
-  const account = calendar.accountEmail();
-  if (!account) return res.json({ state: 'off' });
+  if (!calendar.isConfigured()) return res.json({ state: 'off' });
   if (!barber.calendar_email) return res.json({ state: 'none' });
   try {
-    const ok = await calendar.canWrite(barber.calendar_email);
-    if (ok) syncCalendars(); // l'agenda vient peut-être d'être partagé : on ajoute les rendez-vous en attente
-    res.json({ state: ok ? 'ok' : 'waiting', account });
+    const status = await calendar.check(barber.calendar_email);
+    if (status.state === 'ok') syncCalendars(); // l'agenda vient peut-être d'être partagé : on ajoute les rendez-vous en attente
+    res.json(status);
   } catch (err) {
     console.error('Agenda non vérifié :', err.message);
     res.json({ state: 'error' });
@@ -687,7 +686,7 @@ db.init()
   .then(() => {
     app.listen(PORT, () => console.log(`${SALON.name} en ligne sur http://localhost:${PORT}`));
     if (!mailer.isConfigured()) console.warn('ℹ️  BREVO_API_KEY ou MAIL_SENDER absent : aucun e-mail ne sera envoyé.');
-    if (!calendar.isConfigured()) console.warn('ℹ️  GOOGLE_SERVICE_ACCOUNT absent : rien ne sera ajouté dans les agendas.');
+    if (!calendar.isConfigured()) console.warn('ℹ️  AGENDA_URL ou AGENDA_KEY absent : rien ne sera ajouté dans les agendas.');
     cleanOldData();
     setInterval(cleanOldData, 12 * 3600 * 1000);
     setInterval(syncCalendars, 3600 * 1000); // réessaie ce qui a échoué (ex. Google en panne)

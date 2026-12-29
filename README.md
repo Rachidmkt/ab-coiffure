@@ -64,19 +64,21 @@ Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-ma
 
 ## Google Agenda des coiffeurs
 
-Chaque rendez-vous s'ajoute à l'agenda Google du coiffeur, et en est retiré s'il est annulé. Le site se connecte à Google avec un « compte de service » : une adresse e-mail technique, réservée au site.
+Chaque rendez-vous s'ajoute à l'agenda Google du coiffeur, et en est retiré s'il est annulé. Le site passe par un petit script gratuit installé sur un compte Gmail (Google Apps Script), sans Google Cloud ni carte bancaire.
 
 **Une seule fois, pour le site :**
-1. Sur https://console.cloud.google.com, créez un projet (par exemple `ab-coiffure`).
-2. Dans **API et services > Bibliothèque**, cherchez **Google Calendar API** et cliquez sur **Activer**.
-3. Dans **IAM et administration > Comptes de service**, créez un compte (par exemple `agenda`). Aucun rôle n'est nécessaire.
-4. Ouvrez ce compte, onglet **Clés > Ajouter une clé > Créer une clé > JSON**. Un fichier se télécharge. C'est un secret : ne l'envoyez à personne et ne le mettez pas sur GitHub.
-5. Sur Render, dans **Environment**, ajoutez `GOOGLE_SERVICE_ACCOUNT` et collez tout le contenu du fichier.
+1. Sur https://script.google.com, connectez-vous au compte Gmail qui fera le lien, puis cliquez sur **Nouveau projet**.
+2. Effacez ce qui est écrit, collez tout le contenu de `google/agenda.gs`, puis enregistrez.
+3. En haut, choisissez la fonction `installer` et cliquez sur **Exécuter**. Google demande une autorisation. S'il affiche que l'application n'est pas validée, cliquez sur **Paramètres avancés**, puis sur le lien pour y accéder : c'est votre propre script.
+4. Le journal affiche `AGENDA_KEY`. C'est un secret : ne l'envoyez à personne.
+5. Cliquez sur **Déployer > Nouveau déploiement**, choisissez le type **Application Web**, avec **Exécuter en tant que : Moi** et **Qui a accès : Tout le monde**. Copiez l'adresse qui finit par `/exec`. « Tout le monde » permet au site d'appeler le script ; sans la clé, le script refuse.
+6. Sur Render, dans **Environment**, ajoutez `AGENDA_URL` (l'adresse) et `AGENDA_KEY` (la clé).
 
-**Une seule fois, pour chaque coiffeur :** le super admin remplit son adresse Gmail dans l'onglet **Équipe**. L'adresse à inviter et les étapes du partage s'affichent sous son nom, puis « Google Agenda relié » quand c'est bon. Les rendez-vous à venir déjà pris s'ajoutent alors aussi.
+**Une seule fois, pour chaque coiffeur :** le super admin remplit son adresse Gmail dans l'onglet **Équipe**. L'adresse à inviter et les étapes du partage s'affichent sous son nom, puis « Google Agenda relié » quand c'est bon. Les rendez-vous à venir déjà pris s'ajoutent alors aussi. Le coiffeur dont le compte a installé le script n'a rien à partager.
 
 **Bon à savoir :**
 - Pour annuler, il faut passer par l'espace salon : supprimer l'événement dans Google Agenda n'annule pas le rendez-vous et ne prévient pas le client.
+- Si vous modifiez le script, publiez-le avec **Déployer > Gérer les déploiements > Modifier > Nouvelle version**, pour garder la même adresse.
 - Si Google est en panne ou si l'agenda n'est pas encore partagé, la réservation marche quand même et le site réessaie toutes les heures.
 - Les créneaux bloqués ne sont pas ajoutés à l'agenda, et les événements personnels du coiffeur ne bloquent pas la réservation.
 
@@ -101,6 +103,7 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | `calendar.js` | Ajoute et retire les rendez-vous dans les Google Agenda des coiffeurs |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
+| `google/agenda.gs` | Script à installer sur le compte Google qui fait le lien avec les agendas |
 | `public/index.html` | Page du site : accueil, tarifs, équipe, formulaire de réservation |
 | `public/script.js` | Affiche les tarifs, affiche le planning (une colonne par jour, heures prises grisées) et envoie la réservation |
 | `public/admin.html` + `admin.js` | Espace salon : rendez-vous, et pour le super admin prestations et équipe |
