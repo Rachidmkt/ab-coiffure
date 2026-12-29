@@ -545,14 +545,10 @@ async function loadTeam() {
 function photoBlock(b) {
   const block = el('div', 'photo-block');
   const thumb = el('div', 'photo-thumb');
-  if (b.photo) {
-    const img = el('img');
-    img.src = b.photo;
-    img.alt = `Photo de ${b.name}`;
-    thumb.append(img);
-  } else {
-    thumb.textContent = b.name.charAt(0).toUpperCase();
-  }
+  const img = el('img');
+  img.src = b.photo || '/img/logo-112.png'; // sans photo : le logo du salon
+  img.alt = b.photo ? `Photo de ${b.name}` : 'Logo du salon';
+  thumb.append(img);
 
   const file = input('file', '', { accept: 'image/*', hidden: true });
   file.addEventListener('change', () => file.files[0] && uploadPhoto(b, file.files[0]));
@@ -597,7 +593,7 @@ async function uploadPhoto(b, file) {
 }
 
 async function removePhoto(b) {
-  if (!confirm(`Retirer la photo de ${b.name} ?`)) return;
+  if (!confirm(`Retirer la photo de ${b.name} ? Le logo du salon la remplacera.`)) return;
   try {
     await api(`/api/admin/barbers/${encodeURIComponent(b.id)}/photo`, { method: 'DELETE' });
     loadTeam();

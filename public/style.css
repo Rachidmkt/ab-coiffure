@@ -178,12 +178,7 @@ h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
   border-radius: var(--radius);
 }
 .member p { color: var(--muted); margin: 0; }
-.avatar { width: 110px; height: 110px; margin-bottom: 1rem; }
-.avatar-bg { fill: var(--surface-2); }
-.avatar-skin { fill: #c99a6e; }
-.avatar-hair { fill: #2a211b; }
-.avatar-shirt { fill: var(--accent); }
-.avatar-initial { fill: var(--on-accent); font-size: 22px; font-weight: 800; }
+.avatar { display: block; width: 110px; height: 110px; margin: 0 auto 1rem; border-radius: 50%; object-fit: cover; }
 
 /* ---------- Formulaire de réservation ---------- */
 .booking {
@@ -490,7 +485,6 @@ input[type="date"], select {
 }
 
 /* Photos de l'équipe */
-.avatar-photo { display: block; margin-inline: auto; border-radius: 50%; object-fit: cover; }
 .photo-block { display: flex; align-items: center; gap: 0.6rem; width: 100%; margin-bottom: 0.3rem; }
 .photo-thumb {
   flex: none;

@@ -77,27 +77,14 @@ function renderPrices() {
   }
 }
 
-// Photo de profil d'un membre de l'équipe, ou à défaut un avatar dessiné avec l'initiale du prénom.
-function avatar(b, alt) {
-  if (b.photo) {
-    const img = document.createElement('img');
-    img.className = 'avatar avatar-photo';
-    img.loading = 'lazy';
-    img.alt = alt;
-    img.src = b.photo;
-    return img;
-  }
-  const template = document.createElement('template');
-  template.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true" class="avatar">
-      <circle cx="60" cy="60" r="60" class="avatar-bg"/>
-      <circle cx="60" cy="54" r="24" class="avatar-skin"/>
-      <path d="M35 52 Q34 24 60 22 Q86 24 85 52 L80 44 Q60 32 40 44Z" class="avatar-hair"/>
-      <path d="M22 120 Q24 86 60 84 Q96 86 98 120Z" class="avatar-shirt"/>
-      <text x="60" y="112" text-anchor="middle" class="avatar-initial"></text>
-    </svg>`;
-  const svg = template.content.firstElementChild;
-  svg.querySelector('.avatar-initial').textContent = b.name.charAt(0).toUpperCase();
-  return svg;
+// Photo de profil d'un membre de l'équipe, ou à défaut le logo du salon.
+function avatar(b, alt, logo) {
+  const img = document.createElement('img');
+  img.className = 'avatar';
+  img.loading = 'lazy';
+  img.alt = b.photo ? alt : '';
+  img.src = b.photo || logo;
+  return img;
 }
 
 function renderTeam() {
@@ -108,7 +95,7 @@ function renderTeam() {
     name.textContent = b.name;
     const description = document.createElement('p');
     description.textContent = b.description;
-    card.append(avatar(b, `Photo de ${b.name}`), name, description);
+    card.append(avatar(b, `Photo de ${b.name}`, '/img/logo-840.webp'), name, description);
     $('teamList').append(card);
   }
 }
@@ -123,7 +110,7 @@ function renderForm() {
 
   $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: 'any', title: 'Peu importe', subtitle: 'Le premier libre', checked: true }));
   for (const b of config.barbers) {
-    $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: b.id, title: b.name, image: avatar(b, '') }));
+    $('barberChoices').append(chip({ type: 'radio', name: 'barber', value: b.id, title: b.name, image: avatar(b, '', '/img/logo-112.png') }));
   }
 }
 
