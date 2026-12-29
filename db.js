@@ -19,7 +19,7 @@ const DEFAULT_BARBERS = [
 ];
 
 let pool = null;
-const memory = { bookings: [], services: [], barbers: [], mailHistory: new Map(), calendarEvents: [], nextBookingId: 1, nextPosition: 1 };
+const memory = { bookings: [], services: [], barbers: [], mailHistory: new Map(), calendarEvents: [], pushSubscriptions: [], nextBookingId: 1, nextPosition: 1 };
 
 async function init() {
   if (!process.env.DATABASE_URL) {
@@ -89,6 +89,21 @@ async function init() {
     ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS day       TEXT    NOT NULL DEFAULT '';
     ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS start_min INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE calendar_events ADD COLUMN IF NOT EXISTS end_min   INTEGER NOT NULL DEFAULT 0;
+
+    -- Réglages créés par le site lui-même (clés des notifications).
+    CREATE TABLE IF NOT EXISTS settings (
+      name  TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    -- Téléphones de l'équipe à prévenir quand un client réserve.
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      endpoint    TEXT PRIMARY KEY,  -- adresse donnée par Apple, Google, Mozilla ou Microsoft
+      p256dh      TEXT NOT NULL,     -- clés de chiffrement du téléphone
+      auth        TEXT NOT NULL,
+      barber_id   TEXT NOT NULL,     -- vide = super admin
+      account_key TEXT NOT NULL      -- empreinte du compte, change avec le mot de passe
+    );
   `);
 
   const { rows: [{ count: serviceCount }] } = await pool.query('SELECT count(*)::int AS count FROM services');
@@ -417,6 +432,49 @@ async function deleteCalendarEvent(id) {
   await pool.query('DELETE FROM calendar_events WHERE id = $1', [id]);
 }
 
+// ---------- Notifications ----------
+
+// Renvoie les réglages { nom: valeur }, en les créant avec `create()` la première fois.
+async function initSettings(create) {
+  if (!pool) return create();
+  const read = async () => {
+    const { rows } = await pool.query('SELECT name, value FROM settings');
+    return rows.length ? Object.fromEntries(rows.map((r) => [r.name, r.value])) : null;
+  };
+  const known = await read();
+  if (known) return known;
+  // Une seule requête : si deux serveurs démarrent ensemble, un seul enregistre ses clés, l'autre les relit.
+  const values = create();
+  await pool.query(
+    'INSERT INTO settings (name, value) SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT (name) DO NOTHING',
+    [Object.keys(values), Object.values(values)]
+  );
+  return read();
+}
+
+async function getPushSubscriptions() {
+  if (!pool) return [...memory.pushSubscriptions];
+  const { rows } = await pool.query('SELECT * FROM push_subscriptions');
+  return rows;
+}
+
+async function savePushSubscription(s) {
+  if (!pool) {
+    await deletePushSubscription(s.endpoint);
+    return void memory.pushSubscriptions.push(s);
+  }
+  await pool.query(
+    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, barber_id, account_key) VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (endpoint) DO UPDATE SET p256dh = $2, auth = $3, barber_id = $4, account_key = $5`,
+    [s.endpoint, s.p256dh, s.auth, s.barber_id, s.account_key]
+  );
+}
+
+async function deletePushSubscription(endpoint) {
+  if (!pool) return void (memory.pushSubscriptions = memory.pushSubscriptions.filter((s) => s.endpoint !== endpoint));
+  await pool.query('DELETE FROM push_subscriptions WHERE endpoint = $1', [endpoint]);
+}
+
 module.exports = {
   init,
   getServices, addService, updateService, deleteService,
@@ -425,4 +483,5 @@ module.exports = {
   findClientBookings, deleteClientBookings, deleteBookingsBefore,
   rememberMail, expireMail, getExpiredMails, forgetMail,
   getCalendarEvents, addCalendarEvent, markCalendarEventCreated, deleteCalendarEvent,
+  initSettings, getPushSubscriptions, savePushSubscription, deletePushSubscription,
 };

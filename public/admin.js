@@ -1,16 +1,25 @@
 // Espace salon.
 // - Membres de l'équipe : rendez-vous à venir (filtre par coiffeur, annulation).
 // - Super admin : en plus, gestion des prestations et de l'équipe (comptes).
-// Le jeton de connexion est gardé pour la session de l'onglet uniquement (sessionStorage).
+// Le jeton de connexion est gardé jusqu'à la fermeture de l'onglet (sessionStorage),
+// ou 30 jours si l'on coche « Rester connecté » (localStorage).
+// L'installation sur le téléphone et les notifications sont dans admin-app.js.
 
 const $ = (id) => document.getElementById(id);
 
-let token = sessionStorage.getItem('adminToken') || '';
+let token = sessionStorage.getItem('adminToken') || localStorage.getItem('adminToken') || '';
 let user = null;
 let bookings = [];
 let filter = 'Tous';
 
 // ---------- Appels au serveur ----------
+
+function saveToken(value, remember) {
+  token = value;
+  sessionStorage.removeItem('adminToken');
+  localStorage.removeItem('adminToken');
+  if (value) (remember ? localStorage : sessionStorage).setItem('adminToken', value);
+}
 
 async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
@@ -20,8 +29,9 @@ async function api(path, { method = 'GET', body } = {}) {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json();
+  }).catch(() => { throw new Error('Pas de connexion internet. Réessayez dans un instant.'); });
+  // Une page web au lieu d'une réponse : le serveur redémarre.
+  const data = await res.json().catch(() => ({ error: 'Le site ne répond pas. Réessayez dans un instant.' }));
   if (res.status === 401 && path !== '/api/admin/login') {
     showLogin(data.error);
     throw new Error(data.error);
@@ -68,9 +78,9 @@ function button(text, className, onClick) {
 // ---------- Connexion ----------
 
 function showLogin(message = '') {
-  sessionStorage.removeItem('adminToken');
-  token = '';
+  saveToken('');
   user = null;
+  $('starting').hidden = true;
   $('loginError').textContent = message;
   $('loginForm').hidden = false;
   $('app').hidden = true;
@@ -80,17 +90,26 @@ function showLogin(message = '') {
 }
 
 async function start() {
+  $('loginForm').hidden = true;
+  $('starting').hidden = false;
+  $('starting').textContent = 'Connexion…';
   try {
-    user = await api('/api/admin/me');
-  } catch {
-    return; // showLogin a déjà été appelé si la session est invalide
+    const { token: newToken, ...me } = await api('/api/admin/me');
+    if (newToken) saveToken(newToken, true);
+    user = me;
+  } catch (err) {
+    // Session invalide : showLogin a déjà été appelé. Sinon (réseau coupé), on garde la connexion et on propose de réessayer.
+    if (token) $('starting').replaceChildren(`${err.message} `, button('Réessayer', 'link-btn', start));
+    return;
   }
+  $('starting').hidden = true;
   $('loginForm').hidden = true;
   $('app').hidden = false;
   $('logoutBtn').hidden = false;
   $('whoami').textContent = `Connecté : ${user.name}`;
   $('tabs').hidden = user.role !== 'super';
   showTab('bookings');
+  salonApp.start();
 }
 
 $('loginForm').addEventListener('submit', async (event) => {
@@ -99,10 +118,9 @@ $('loginForm').addEventListener('submit', async (event) => {
   try {
     const data = await api('/api/admin/login', {
       method: 'POST',
-      body: { name: $('loginName').value, password: $('password').value },
+      body: { name: $('loginName').value, password: $('password').value, remember: $('remember').checked },
     });
-    token = data.token;
-    sessionStorage.setItem('adminToken', token);
+    saveToken(data.token, $('remember').checked);
     $('password').value = '';
     start();
   } catch (err) {
@@ -110,7 +128,12 @@ $('loginForm').addEventListener('submit', async (event) => {
   }
 });
 
-$('logoutBtn').addEventListener('click', () => showLogin());
+$('logoutBtn').addEventListener('click', async () => {
+  $('logoutBtn').disabled = true;
+  await salonApp.stopNotifications(); // un téléphone déconnecté ne doit plus rien recevoir
+  $('logoutBtn').disabled = false;
+  showLogin();
+});
 
 // ---------- Onglets (super admin) ----------
 
@@ -749,4 +772,17 @@ setInterval(() => {
   if (user && !$('bookingsPanel').hidden) loadBookings();
 }, 60_000);
 
+// Et dès qu'on revient dans l'application, ou qu'une notification arrive.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && user && !$('bookingsPanel').hidden) loadBookings();
+});
+navigator.serviceWorker?.addEventListener('message', (event) => {
+  if (!user) return;
+  if (event.data === 'show-bookings') showTab('bookings');
+  else if (!$('bookingsPanel').hidden) loadBookings();
+});
+
+// Dans l'application installée, on propose d'office de rester connecté.
+$('remember').checked = salonApp.isInstalled();
 if (token) start();
+else $('loginForm').hidden = false;
