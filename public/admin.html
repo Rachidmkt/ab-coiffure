@@ -91,7 +91,7 @@
           <label class="nb-comment"><span>Commentaire <span class="optional">(facultatif)</span></span>
             <textarea id="nbComment" rows="2" maxlength="500"></textarea>
           </label>
-          <p class="hint">Dites au client que ses coordonnées servent au rendez-vous, qu'elles sont effacées 30 jours après, et que les détails sont sur la page <a href="/confidentialite" target="_blank">Confidentialité</a>.</p>
+          <p class="hint">Dites au client que ses coordonnées servent au rendez-vous, qu'elles sont effacées du site 30 jours après, et que les détails sont sur la page <a href="/confidentialite" target="_blank">Confidentialité</a>.</p>
           <div class="nb-actions">
             <p id="nbSummary"></p>
             <button type="button" class="btn btn-ghost" id="nbCancel">Fermer</button>
@@ -147,12 +147,13 @@
 
       <section id="teamPanel" class="panel" hidden>
         <h2>Équipe</h2>
-        <p class="section-sub">Chaque membre se connecte ici avec son prénom et son mot de passe pour gérer les rendez-vous.</p>
+        <p class="section-sub">Chaque membre se connecte ici avec son prénom et son mot de passe pour gérer les rendez-vous. Avec son adresse Gmail, il reçoit un e-mail à chaque réservation ou annulation, et ses rendez-vous s'ajoutent à son Google Agenda.</p>
         <div class="edit-list" id="teamList"></div>
         <h3>Ajouter un membre</h3>
         <form class="edit-row add-row" id="addBarberForm">
           <label>Prénom<input type="text" name="name" maxlength="30" required></label>
           <label>Description<input type="text" name="description" maxlength="80"></label>
+          <label><span>Gmail <span class="optional">(facultatif)</span></span><input type="email" name="email" maxlength="254" autocomplete="off"></label>
           <label>Mot de passe<input type="password" name="password" minlength="6" autocomplete="new-password" required></label>
           <div class="row-actions"><button class="btn" type="submit">Créer le compte</button></div>
         </form>
