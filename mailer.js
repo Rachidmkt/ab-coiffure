@@ -1,4 +1,4 @@
-// E-mails via Brevo : confirmation et annulation, pour le client et pour le coiffeur concerné.
+// E-mails aux clients via Brevo : confirmation de réservation et annulation par le salon.
 // Variables à définir sur Render :
 //   BREVO_API_KEY : clé API Brevo (Brevo > SMTP & API > Clés API)
 //   MAIL_SENDER   : adresse d'envoi validée dans Brevo (Brevo > Expéditeurs)
@@ -7,9 +7,6 @@
 const SALON_NAME = 'A.B Coiffure';
 const SALON_ADDRESS = '39 avenue Antoine de Saint-Exupéry, 69100 Villeurbanne';
 const SALON_PHONE = '07 58 01 54 20';
-
-const CLIENT_NOTE = 'Vous recevez cet e-mail car un rendez-vous a été pris avec votre adresse. Elle ne sert pas à envoyer de la publicité.';
-const BARBER_NOTE = 'Vous recevez cet e-mail car votre adresse est enregistrée dans l\'équipe du salon. Le super admin peut la retirer dans l\'espace salon.';
 
 function isConfigured() {
   return Boolean(process.env.BREVO_API_KEY && process.env.MAIL_SENDER);
@@ -33,8 +30,7 @@ function formatTime(time) {
 }
 
 // Mise en page commune : un en-tête, le texte, puis l'adresse et le téléphone du salon.
-// `forBarber` : l'e-mail s'adresse à un coiffeur, pas à un client.
-function layout(title, paragraphs, siteUrl, forBarber = false) {
+function layout(title, paragraphs, siteUrl) {
   const body = paragraphs.map((p) => `<p style="margin:0 0 14px">${p}</p>`).join('');
   return `<!DOCTYPE html>
 <html lang="fr"><body style="margin:0;padding:24px;background:#faf8f5;font-family:Arial,sans-serif;color:#1c1b19">
@@ -49,7 +45,7 @@ function layout(title, paragraphs, siteUrl, forBarber = false) {
       ${SALON_PHONE} · <a href="${siteUrl}" style="color:#8c6a36">${siteUrl.replace(/^https?:\/\//, '')}</a>
     </p>
     <p style="margin:12px 0 0;font-size:12px;color:#6b665e">
-      ${forBarber ? BARBER_NOTE : CLIENT_NOTE}
+      Vous recevez cet e-mail car un rendez-vous a été pris avec votre adresse. Elle ne sert pas à envoyer de la publicité.
       <a href="${siteUrl}/confidentialite" style="color:#8c6a36">Vos données et comment les faire effacer</a>
     </p>
   </div>
@@ -57,15 +53,14 @@ function layout(title, paragraphs, siteUrl, forBarber = false) {
 }
 
 // Même pied de page que layout(), pour la version texte.
-function textFooter(siteUrl, forBarber = false) {
+function textFooter(siteUrl) {
   return `\n\n--\n${SALON_NAME}, ${SALON_ADDRESS}, ${SALON_PHONE}\n`
-    + `${forBarber ? BARBER_NOTE : CLIENT_NOTE}\n`
+    + 'Vous recevez cet e-mail car un rendez-vous a été pris avec votre adresse. Elle ne sert pas à envoyer de la publicité.\n'
     + `Vos données et comment les faire effacer : ${siteUrl}/confidentialite`;
 }
 
-// Renvoie l'identifiant de l'e-mail chez Brevo.
 async function send({ to, name, subject, html, text }) {
-  if (!isConfigured() || !to) return null;
+  if (!isConfigured() || !to) return;
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: {
@@ -84,15 +79,11 @@ async function send({ to, name, subject, html, text }) {
     }),
   });
   if (!res.ok) throw new Error(`Brevo a refusé l'envoi (${res.status}) : ${await res.text()}`);
-  return (await res.json()).messageId || null;
 }
 
 // Envoie l'e-mail en arrière-plan : une erreur d'envoi ne bloque jamais la réservation.
-// `onSent` (facultatif) reçoit l'identifiant de l'e-mail chez Brevo.
-function sendInBackground(message, onSent) {
-  send(message)
-    .then((messageId) => messageId && onSent?.(messageId))
-    .catch((err) => console.error('E-mail non envoyé :', err.message));
+function sendInBackground(message) {
+  send(message).catch((err) => console.error('E-mail non envoyé :', err.message));
 }
 
 // `booking` : { day, time, endTime, barber, services, price, name, email }
@@ -129,31 +120,7 @@ function sendCancellation(booking, siteUrl) {
   });
 }
 
-// Prévient le coiffeur d'un nouveau rendez-vous (`cancelled` : false) ou d'une annulation (true).
-// Le téléphone, l'e-mail et le commentaire du client ne sont pas dans le message : le site ne pourra pas
-// effacer ce qui est dans la messagerie du coiffeur. Ils sont dans l'espace salon et dans l'agenda.
-function sendToBarber(booking, siteUrl, { to, cancelled }, onSent) {
-  const when = `${formatDay(booking.day)} à ${formatTime(booking.time)}`;
-  const title = cancelled ? 'Rendez-vous annulé' : 'Nouveau rendez-vous';
-  const outcome = cancelled ? 'Ce créneau est de nouveau libre sur le site.' : `Fin prévue vers ${formatTime(booking.endTime)}.`;
-  sendInBackground({
-    to,
-    name: booking.barber,
-    subject: `${title} : ${booking.name}, ${when}`,
-    html: layout(title, [
-      `Bonjour ${escapeHtml(booking.barber)},`,
-      `<strong>${escapeHtml(booking.name)}</strong>, le <strong>${when}</strong>.`,
-      `Prestations : ${escapeHtml(booking.services)} · ${booking.price} €. ${outcome}`,
-      `Tous vos rendez-vous sont dans <a href="${siteUrl}/admin" style="color:#8c6a36">l'espace salon</a>.`,
-    ], siteUrl, true),
-    text: `Bonjour ${booking.barber},\n\n${title} : ${booking.name}, le ${when}.\n`
-      + `Prestations : ${booking.services} (${booking.price} €). ${outcome}\n\n`
-      + `Tous vos rendez-vous : ${siteUrl}/admin${textFooter(siteUrl, true)}`,
-  }, onSent);
-}
-
-// Efface chez Brevo l'historique des e-mails envoyés à une adresse, ou d'un seul e-mail avec son identifiant.
-// Renvoie true si c'est fait.
+// Efface chez Brevo l'historique des e-mails envoyés à une adresse. Renvoie true si c'est fait.
 async function deleteHistory(email) {
   if (!isConfigured()) return false;
   try {
@@ -170,4 +137,4 @@ async function deleteHistory(email) {
   return false;
 }
 
-module.exports = { isConfigured, sendConfirmation, sendCancellation, sendToBarber, deleteHistory };
+module.exports = { isConfigured, sendConfirmation, sendCancellation, deleteHistory };

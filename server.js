@@ -207,12 +207,11 @@ async function createBooking(input, { days, emailRequired, url }) {
   if (!booking) {
     return { status: 409, body: { error: 'Ce créneau vient d\'être pris. Choisissez-en un autre.' } };
   }
-  const assigned = barbers.find((b) => b.id === booking.barber);
   const summary = {
     day: booking.day,
     time: toTime(booking.start_min),
     endTime: toTime(booking.end_min),
-    barber: assigned.name,
+    barber: barbers.find((b) => b.id === booking.barber).name,
     services: booking.services,
     price: booking.price,
     name: booking.client_name,
@@ -221,7 +220,6 @@ async function createBooking(input, { days, emailRequired, url }) {
     await rememberMail(booking.email, booking.day);
     mailer.sendConfirmation({ ...summary, email: booking.email }, url);
   }
-  notifyBarber(assigned, booking, summary, url, false);
   syncCalendars();
   return { status: 201, body: summary };
 }
@@ -235,13 +233,6 @@ async function rememberMail(email, day) {
   } catch (err) {
     console.error('Historique d\'envoi non noté :', err.message);
   }
-}
-
-// Prévient le coiffeur par e-mail, s'il a une adresse. Tout se fait en arrière-plan.
-function notifyBarber(barber, booking, summary, url, cancelled) {
-  if (!barber?.notify_email) return;
-  mailer.sendToBarber(summary, url, { to: barber.notify_email, cancelled }, (messageId) =>
-    db.rememberBarberMail(messageId, addDays(booking.day, KEEP_DAYS), { email: booking.email, phone: booking.phone }));
 }
 
 // Met les Google Agenda à jour, en arrière-plan.
@@ -369,25 +360,20 @@ app.delete('/api/admin/bookings/:id', requireLogin(), async (req, res) => {
   if (!Number.isInteger(id)) return res.status(400).json({ error: 'Identifiant invalide.' });
   const deleted = await db.deleteBooking(id, req.user.id);
   if (!deleted) return res.status(404).json({ error: 'Réservation introuvable.' });
-  // On prévient le client et le coiffeur par e-mail, seulement si le rendez-vous n'est pas déjà passé.
+  // On prévient le client par e-mail, seulement si le rendez-vous n'est pas déjà passé.
   const now = parisNow();
   const upcoming = deleted.day > now.day || (deleted.day === now.day && deleted.start_min > now.minutes);
-  if (upcoming) {
-    const barber = (await db.getBarbers()).find((b) => b.id === deleted.barber);
-    const summary = {
+  if (deleted.email && upcoming) {
+    const barbers = await db.getBarbers();
+    await rememberMail(deleted.email, deleted.day);
+    mailer.sendCancellation({
       day: deleted.day,
       time: toTime(deleted.start_min),
-      endTime: toTime(deleted.end_min),
-      barber: barber?.name || deleted.barber,
+      barber: barbers.find((b) => b.id === deleted.barber)?.name || deleted.barber,
       services: deleted.services,
-      price: deleted.price,
       name: deleted.client_name,
-    };
-    if (deleted.email) {
-      await rememberMail(deleted.email, deleted.day);
-      mailer.sendCancellation({ ...summary, email: deleted.email }, siteUrl(req));
-    }
-    notifyBarber(barber, deleted, summary, siteUrl(req), true);
+      email: deleted.email,
+    }, siteUrl(req));
   }
   syncCalendars();
   res.json({ ok: true, emailSent: Boolean(deleted.email && upcoming && mailer.isConfigured()) });
@@ -522,7 +508,7 @@ app.delete('/api/admin/services/:id', requireLogin(true), async (req, res) => {
 
 app.get('/api/admin/barbers', requireLogin(true), async (req, res) => {
   const barbers = await db.getBarbers();
-  res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash), email: b.notify_email })));
+  res.json(barbers.map((b) => ({ ...publicBarber(b), hasPassword: Boolean(b.password_hash), email: b.calendar_email })));
 });
 
 // État de l'agenda d'un membre : "off" (Google non configuré), "none" (pas d'adresse),
@@ -532,9 +518,9 @@ app.get('/api/admin/barbers/:id/calendar', requireLogin(true), async (req, res) 
   if (!barber) return res.status(404).json({ error: 'Membre introuvable.' });
   const account = calendar.accountEmail();
   if (!account) return res.json({ state: 'off' });
-  if (!barber.notify_email) return res.json({ state: 'none' });
+  if (!barber.calendar_email) return res.json({ state: 'none' });
   try {
-    const ok = await calendar.canWrite(barber.notify_email);
+    const ok = await calendar.canWrite(barber.calendar_email);
     if (ok) syncCalendars(); // l'agenda vient peut-être d'être partagé : on ajoute les rendez-vous en attente
     res.json({ state: ok ? 'ok' : 'waiting', account });
   } catch (err) {
@@ -562,7 +548,7 @@ app.post('/api/admin/barbers', requireLogin(true), async (req, res) => {
     name,
     description,
     password_hash: auth.hashPassword(password),
-    notify_email: email,
+    calendar_email: email,
   });
   res.status(201).json(publicBarber(barber));
 });
@@ -578,7 +564,7 @@ app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   if (req.body?.email !== undefined) {
     const email = String(req.body.email).trim().toLowerCase();
     if (email && !isEmail(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
-    changes.notify_email = email; // vide = le membre n'est plus prévenu
+    changes.calendar_email = email; // vide = plus d'agenda relié
   }
   if (req.body?.password) {
     const password = String(req.body.password);
@@ -587,7 +573,7 @@ app.put('/api/admin/barbers/:id', requireLogin(true), async (req, res) => {
   }
   const updated = await db.updateBarber(req.params.id, changes);
   if (!updated) return res.status(404).json({ error: 'Membre introuvable.' });
-  if (changes.notify_email !== undefined) syncCalendars();
+  if (changes.calendar_email !== undefined) syncCalendars();
   res.json({ ok: true });
 });
 
@@ -656,8 +642,7 @@ app.post('/api/admin/client-data/erase', requireLogin(true), async (req, res) =>
   const { error, email, phones } = readClient(req.body);
   if (error) return res.status(400).json({ error });
   const deleted = await db.deleteClientBookings(email, phones);
-  const barberMails = await db.findBarberMails(email, phones);
-  const emails = [...new Set([email, ...deleted.map((b) => b.email), ...barberMails].filter(Boolean))];
+  const emails = [...new Set([email, ...deleted.map((b) => b.email)].filter(Boolean))];
   let mailErased = true;
   for (const address of emails) mailErased = (await eraseMailHistory(address)) && mailErased;
   await syncCalendars();

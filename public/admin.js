@@ -561,7 +561,7 @@ function calendarStatus(b) {
     const messages = {
       ok: 'Google Agenda relié : ses rendez-vous s\'y ajoutent tout seuls.',
       waiting: 'Google Agenda pas encore partagé avec le site.',
-      off: 'E-mails seulement : Google Agenda n\'est pas encore configuré sur le site.',
+      off: 'Google Agenda n\'est pas encore configuré sur le site.',
       error: 'Google ne répond pas pour le moment.',
     };
     box.replaceChildren(el('p', status.state === 'ok' ? 'calendar-ok' : '', messages[status.state] || ''));
@@ -734,8 +734,7 @@ async function eraseClient(client, count) {
     const lines = [`${deleted} rendez-vous effacé(s).`];
     if (!mailErased) lines.push('L\'historique des e-mails chez Brevo n\'a pas pu être effacé. Le site réessaiera tout seul. Vérifiez dans Brevo avant de confirmer au client.');
     if (!calendarErased) lines.push('Le rendez-vous n\'a pas pu être retiré du Google Agenda du coiffeur. Le site réessaiera tout seul. Vérifiez dans l\'agenda avant de confirmer au client.');
-    if (mailErased && calendarErased) lines.push('Il ne reste rien dans le site, dans l\'historique des e-mails ni dans les agendas reliés.');
-    lines.push('Si un coiffeur a reçu un e-mail pour ce client, il doit le supprimer lui-même de sa messagerie, corbeille comprise. Confirmez ensuite au client.');
+    if (mailErased && calendarErased) lines.push('Il ne reste rien dans le site, dans l\'historique des e-mails ni dans les agendas reliés. Confirmez-le au client.');
     $('dataResult').replaceChildren(...lines.map((line) => el('p', '', line)));
   } catch (err) {
     $('dataError').textContent = err.message;

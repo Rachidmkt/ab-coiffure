@@ -129,7 +129,7 @@ async function run(today) {
     db.getBarbers(), db.getBookingsFrom(''), db.getCalendarEvents(),
   ]);
   const bookings = new Map(all.filter((b) => b.kind === 'booking').map((b) => [b.id, b]));
-  const calendarOf = (booking) => barbers.find((b) => b.id === booking.barber)?.notify_email || '';
+  const calendarOf = (booking) => barbers.find((b) => b.id === booking.barber)?.calendar_email || '';
 
   // Après un échec sur un agenda, on n'insiste pas avant la prochaine synchronisation.
   const failed = new Set();

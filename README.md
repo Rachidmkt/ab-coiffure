@@ -52,15 +52,13 @@ Chaque compte peut aussi **bloquer un créneau** quand un coiffeur n'est pas dis
 
 Atmane et Bilel sont créés automatiquement sans mot de passe : le super admin doit leur en définir un dans l'onglet Équipe pour activer leurs comptes. Un membre qui a encore des rendez-vous à venir ne peut pas être supprimé. Changer `ADMIN_PASSWORD` déconnecte tout le monde.
 
-## E-mails aux clients et aux coiffeurs (Brevo)
+## E-mails aux clients (Brevo)
 
 Le client reçoit un e-mail de confirmation quand il réserve (ou quand le salon lui ajoute un rendez-vous avec son e-mail), et un e-mail d'annulation quand un coiffeur ou le super admin annule un rendez-vous à venir.
 
 1. Dans Brevo, **Expéditeurs, domaines et IP dédiées** : vérifiez l'adresse d'envoi (idéalement sur votre propre nom de domaine, sinon les e-mails risquent d'arriver en spam).
 2. Dans Brevo, **SMTP & API > Clés API** : créez une clé.
 3. Sur Render, dans **Environment**, ajoutez `BREVO_API_KEY` (la clé) et `MAIL_SENDER` (l'adresse vérifiée), puis enregistrez.
-
-Le coiffeur concerné reçoit lui aussi un e-mail à chaque réservation et à chaque annulation, si le super admin a rempli son adresse dans l'onglet **Équipe**. Chaque e-mail compte dans les 300 envois gratuits par jour de Brevo.
 
 Sans ces deux variables, le site fonctionne normalement mais n'envoie aucun e-mail. Une erreur d'envoi ne bloque jamais une réservation (elle est seulement notée dans les logs Render).
 
@@ -85,7 +83,7 @@ Chaque rendez-vous s'ajoute à l'agenda Google du coiffeur, et en est retiré s'
 ## Données personnelles et mentions légales
 
 - **Pages** : `public/mentions-legales.html` et `public/confidentialite.html`. Les passages surlignés `[xxxx]` sont à remplir par le salon.
-- **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo et les événements des Google Agenda. Les e-mails reçus par les coiffeurs restent dans leur messagerie : à eux de les supprimer. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
+- **Effacement automatique** : les rendez-vous et les créneaux bloqués sont effacés 30 jours après leur date, ainsi que l'historique des e-mails chez Brevo et les événements des Google Agenda. Le nombre de jours est `KEEP_DAYS` dans `server.js` ; changez aussi les textes de `index.html`, `admin.html` et `confidentialite.html`.
 - **Demande d'effacement** : le super admin ouvre l'onglet **Données clients**, cherche par e-mail ou téléphone, puis clique sur **Tout effacer**.
 - **Carte Google** : elle ne se charge qu'après un clic sur « Afficher la carte ».
 - **Suivi des e-mails** : dans Brevo, **Paramètres > Contacts > Consentement au suivi par pixel** (*Per-contact pixel tracking consent*), activez l'option et répondez « Non » au suivi des contacts dont le consentement est inconnu. Sans ce réglage, Brevo ignore la demande de non-suivi envoyée par le site.
@@ -99,7 +97,7 @@ En haut de `server.js`, l'objet `SALON` : horaires, téléphone, nombre de jours
 | Fichier | Rôle |
 | --- | --- |
 | `server.js` | Serveur Express : horaires du salon, calcul des créneaux libres, API de réservation et de l'espace salon |
-| `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients et aux coiffeurs via Brevo |
+| `mailer.js` | E-mails de confirmation et d'annulation envoyés aux clients via Brevo |
 | `calendar.js` | Ajoute et retire les rendez-vous dans les Google Agenda des coiffeurs |
 | `auth.js` | Connexion : mots de passe chiffrés, jetons de session, blocage après 10 essais ratés |
 | `db.js` | Réservations, prestations et équipe (Neon, ou mémoire en local), verrou anti double réservation |
